@@ -1,0 +1,1 @@
+{"session_id":"s-1","transcript_path":"/tmp/x/t.jsonl","cwd":"/tmp/x","permission_mode":"default","hook_event_name":"SubagentStop","stop_hook_active":false,"agent_id":"agent-7","agent_type":"orchestration:worker","agent_transcript_path":"/tmp/x/subagents/agent-7.jsonl","last_assistant_message":"STATE: COMPLETE\nSCOPE: done"}

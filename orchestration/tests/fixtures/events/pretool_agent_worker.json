@@ -1,0 +1,1 @@
+{"session_id":"s-1","transcript_path":"/tmp/x/t.jsonl","cwd":"/tmp/x","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"subagent_type":"orchestration:worker","description":"build","prompt":"Brief: /tmp/x/briefs/T-1.md\nDo it."},"tool_use_id":"toolu_3"}

@@ -1,0 +1,1 @@
+{"session_id":"s-1","transcript_path":"/tmp/x/t.jsonl","cwd":"/tmp/x","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"SubagentHandback","tool_input":{"message":"STATE: DONE\nSCOPE: x"},"tool_use_id":"toolu_5"}

@@ -1,0 +1,1 @@
+{"session_id":"s-1","transcript_path":"/tmp/x/t.jsonl","cwd":"/tmp/x","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Agent","tool_input":{"subagent_type":"Explore","description":"look","prompt":"find the tests"},"tool_use_id":"toolu_4"}
