@@ -75,3 +75,9 @@ META_SPAWN_DEPTH = "spawnDepth"
 
 # A main session counts as finished after this long with no new entry.
 MAIN_IDLE_FINISHED_S = 2 * 60 * 60
+
+# Added by the reader build (keys the first pin missed).
+RECORD_COST_STATE = "cost-state"       # record type holding the harness running total
+COST_TOTAL = "totalCostUSD"
+BLOCK_THINKING = "thinking"            # content block type; its "thinking" key holds the text
+MODEL_SYNTHETIC = "<synthetic>"        # API-error stand-in records, skipped

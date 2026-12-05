@@ -1,0 +1,1 @@
+{"type":"assistant","sessionId":"s10","timestamp":"2026-12-04T10:00:10Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"sm1","model":"model-a","usage":{"input_tokens":5,"output_tokens":20},"content":[]}}

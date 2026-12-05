@@ -1,0 +1,4 @@
+{"type":"assistant","sessionId":"s11","timestamp":"2026-12-04T10:00:00Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m1","model":"model-a","usage":{"input_tokens":5,"output_tokens":3},"content":[]}}
+{"type":"cost-state","sessionId":"s11","totalCostUSD":0.5}
+{"type":"assistant","sessionId":"s11","timestamp":"2026-12-04T10:00:01Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m2","model":"model-a","usage":{"input_tokens":5,"output_tokens":3},"content":[]}}
+{"type":"cost-state","sessionId":"s11","totalCostUSD":1.25}

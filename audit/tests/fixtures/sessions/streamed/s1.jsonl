@@ -1,0 +1,3 @@
+{"type":"assistant","sessionId":"s1","timestamp":"2026-12-04T10:00:01Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m1","model":"model-a","usage":{"input_tokens":5,"output_tokens":10},"content":[{"type":"text","text":"SECRETTEXT"}]}}
+{"type":"assistant","sessionId":"s1","timestamp":"2026-12-04T10:00:04Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m1","model":"model-a","usage":{"input_tokens":5,"output_tokens":40},"content":[{"type":"text","text":"SECRETTEXT"}]}}
+{"type":"assistant","sessionId":"s1","timestamp":"2026-12-04T10:00:04Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m1","model":"model-a","usage":{"input_tokens":5,"output_tokens":40},"content":[{"type":"text","text":"SECRETTEXT"}]}}
