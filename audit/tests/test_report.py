@@ -59,7 +59,8 @@ def group(t, name):
 
 class FakeMeter:
     def share(self, tokens_by_model):
-        return (sum(tokens_by_model.values()) / 100.0, "basis text")
+        # same interface as lib.meter.Meter.share: {model: token dict}
+        return (sum(sum(t.values()) for t in tokens_by_model.values()) / 100.0, "basis text")
 
 
 class ReportTest(unittest.TestCase):
@@ -247,3 +248,28 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealMeterTest(unittest.TestCase):
+    """Review finding 1: the report must hand the real Meter token dicts, not totals."""
+    def test_real_meter_share_in_table(self):
+        import json as _json
+        from lib.meter import Meter
+        with tempfile.TemporaryDirectory() as d:
+            mf = Path(d) / "meter.jsonl"
+            base = datetime(2026, 11, 1, 10, tzinfo=timezone.utc)
+            rows, lines = [], []
+            for i in range(4):
+                s = base + timedelta(hours=3 * i)
+                lines.append({"t": (s - timedelta(minutes=1)).isoformat(), "five_hour_pct": None,
+                              "five_hour_resets_at": None, "weekly_pct": float(i), "weekly_resets_at": 99})
+                lines.append({"t": (s + timedelta(minutes=31)).isoformat(), "five_hour_pct": None,
+                              "five_hour_resets_at": None, "weekly_pct": float(i) + 0.5, "weekly_resets_at": 99})
+                r = row("s%d" % i, mins=0, wall=1800, inp=100000)
+                r.start, r.end = s, s + timedelta(minutes=30)
+                rows.append(r)
+            mf.write_text("\n".join(_json.dumps(x) for x in lines) + "\n")
+            m = Meter(mf)
+            self.assertIsNotNone(m.calibrate(rows))
+            t = report.usage_table(rows, [], "kind", meter=m)
+            self.assertTrue(any(g.get("window_pct") for g in t["groups"]), t["groups"])

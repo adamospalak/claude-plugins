@@ -75,7 +75,10 @@ def usage_table(rows, launches, by: str, meter=None, since=None, now=None) -> di
             for r in rs:
                 m = _first_model(r)
                 if m is not None:
-                    by_model[m] = by_model.get(m, 0) + r.total_tokens
+                    # Meter.share prices token dicts (rows.TOKEN_KEYS) per model, never a bare total
+                    acc = by_model.setdefault(m, {})
+                    for k, v in r.tokens.items():
+                        acc[k] = acc.get(k, 0) + v
             share = meter.share(by_model)
             if share is not None:
                 pct = share[0]
