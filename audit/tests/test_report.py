@@ -127,6 +127,15 @@ class ReportTest(unittest.TestCase):
         self.assertIn("harness", out)
         self.assertIn("from logs, may run low", out)
 
+    def test_resumed_stretches_count_one_session(self):
+        rows = fixture()
+        rows.append(row("s1", mins=300, wall=600, inp=100, kind="chat", harness=0.2))
+        rows[0].harness_cost_usd = None
+        t = table(rows)
+        self.assertEqual(t["sessions"], 2)
+        self.assertEqual(group(t, "chat")["runs"], 1)
+        self.assertEqual(t["harness"]["runs"], 1)
+
     def test_harness_cost_not_added_to_subagents(self):
         rows = fixture()
         rows[0].harness_cost_usd = 7.0

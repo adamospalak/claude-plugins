@@ -119,3 +119,32 @@ class ReaderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReaderFixTests(unittest.TestCase):
+    def test_resumed_session_two_stretches(self):
+        rows = read_session(FX / "resumed" / "s12.jsonl", NOW)
+        self.assertEqual(len(rows), 2)
+        a, b = rows
+        self.assertEqual(a.session_id, b.session_id)
+        self.assertEqual((a.tokens["input"], b.tokens["input"]), (30, 700))
+        self.assertEqual((a.tool_calls, b.tool_calls), (0, 0))
+        self.assertEqual((a.wall_s, b.wall_s), (60.0, 60.0))
+        self.assertEqual((a.active_s, b.active_s), (60.0, 60.0))
+        self.assertLess(a.end, b.start)
+        self.assertTrue(a.finished)
+        self.assertFalse(b.finished)
+        self.assertIsNone(a.harness_cost_usd)
+        self.assertEqual(b.harness_cost_usd, 0.9)
+
+    def test_missing_message_id_raises(self):
+        with self.assertRaises(LogFormatError) as cm:
+            read_session(FX / "noid" / "s14.jsonl", NOW)
+        self.assertEqual(cm.exception.field, "id")
+
+    def test_cache_creation_total_without_split(self):
+        r = one("nosplit", "s13")
+        self.assertEqual((r.tokens["cache_write_5m"], r.tokens["cache_write_1h"]), (50000, 0))
+
+    def test_cost_state_ignored_when_session_ran_on(self):
+        self.assertIsNone(one("costrun", "s15").harness_cost_usd)

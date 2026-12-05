@@ -37,6 +37,8 @@ def _key(r, by: str) -> str:
 
 
 def _dollars(r):
+    if r.total_tokens == 0:
+        return 0.0          # an idle stretch with no assistant turn costs nothing, it is not an unknown model
     m = _first_model(r)
     return None if m is None else prices.dollars(m, r.tokens)
 
@@ -48,7 +50,7 @@ def _harness(rows):
     ids = {r.session_id for r in mains}
     log_usd = sum(d for d in (_dollars(r) for r in rows if r.session_id in ids) if d is not None)
     harness = sum(r.harness_cost_usd for r in mains)
-    return {"runs": len(mains), "harness_usd": harness, "log_usd": log_usd,
+    return {"runs": len(ids), "harness_usd": harness, "log_usd": log_usd,
             "ratio": (harness / log_usd) if log_usd else None}
 
 
@@ -112,7 +114,7 @@ def usage_table(rows, launches, by: str, meter=None, since=None, now=None) -> di
         period = {"start": _local_date(since if since is not None else min(r.start for r in rows)),
                   "end": _local_date(now if now is not None else max(r.end for r in rows))}
     return {
-        "period": period, "by": by, "sessions": len(mains), "subagents": len(subs),
+        "period": period, "by": by, "sessions": len({r.session_id for r in mains}), "subagents": len(subs),
         "wall_hours": sum(r.wall_s for r in mains) / 3600.0,
         "active_hours": sum(r.active_s for r in mains) / 3600.0,
         "groups": groups, "window_basis": basis,

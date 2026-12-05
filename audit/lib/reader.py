@@ -52,7 +52,25 @@ def _meta(path: Path) -> dict:
         return {}
 
 
-def _parse(path: Path, recs: list, partial: bool, now: datetime):
+def _stretches(recs: list, path: Path) -> list:
+    """Split a main log's records into stretches at gaps over MAIN_IDLE_FINISHED_S between
+    consecutive timestamps; records without a timestamp stay with the stretch they follow."""
+    out: list = [[]]
+    last = None
+    for rec in recs:
+        if F.TIMESTAMP in rec:
+            try:
+                t = _ts(rec[F.TIMESTAMP])
+            except ValueError:
+                raise LogFormatError(F.TIMESTAMP, path)
+            if last is not None and (t - last).total_seconds() > F.MAIN_IDLE_FINISHED_S and out[-1]:
+                out.append([])
+            last = t
+        out[-1].append(rec)
+    return out
+
+
+def _parse(path: Path, recs: list, partial: bool, now: datetime, session_id: str = ""):
     """Fold records into a partly filled UsageRow plus the tool_use id -> message id map."""
     by_id: dict = {}      # message id -> record whose usage wins (the last)
     order: list = []
@@ -86,7 +104,9 @@ def _parse(path: Path, recs: list, partial: bool, now: datetime):
         for key in (F.USAGE_INPUT, F.USAGE_OUTPUT):
             if key not in usage:
                 raise LogFormatError(key, path)
-        mid = msg.get(F.MSG_ID)
+        if F.MSG_ID not in msg:
+            raise LogFormatError(F.MSG_ID, path)
+        mid = msg[F.MSG_ID]
         if mid not in by_id:
             order.append(mid)
             blocks[mid] = []
@@ -122,6 +142,9 @@ def _parse(path: Path, recs: list, partial: bool, now: datetime):
         if isinstance(split, dict):
             tokens["cache_write_5m"] += split.get(F.USAGE_CACHE_5M, 0) or 0
             tokens["cache_write_1h"] += split.get(F.USAGE_CACHE_1H, 0) or 0
+        elif u.get(F.USAGE_CACHE_CREATION):
+            # Total without the TTL split: count it as 5 minute writes, the dearer-than-read default.
+            tokens["cache_write_5m"] += u[F.USAGE_CACHE_CREATION] or 0
 
     calls, skills, keys = 0, [], {}
     for mid in order:
@@ -144,7 +167,7 @@ def _parse(path: Path, recs: list, partial: bool, now: datetime):
     end = max(stamps) if stamps else _utc(now)
     first = recs[0] if recs else {}
     row = UsageRow(
-        session_id=str(first.get(F.SESSION_ID) or path.stem),
+        session_id=session_id or str(first.get(F.SESSION_ID) or path.stem),
         agent_id=None,
         project_dir=str(next((r[F.CWD] for r in recs if F.CWD in r), "")),
         start=start, end=end, wall_s=(end - start).total_seconds(), active_s=active,
@@ -166,11 +189,25 @@ def read_session(path: Path, now: datetime) -> list:
     rows: list = []
     if path.exists():
         recs, partial = _load(path)
-        row, tool_ids, partial = _parse(path, recs, partial, now)
-        costs = [r[F.COST_TOTAL] for r in recs if r.get(F.TYPE) == F.RECORD_COST_STATE and F.COST_TOTAL in r]
-        row.harness_cost_usd = float(costs[-1]) if costs else None
-        row.finished = (not partial) and (now - _utc(row.end)).total_seconds() > F.MAIN_IDLE_FINISHED_S
-        rows.append(row)
+        sid = str(next((r[F.SESSION_ID] for r in recs if r.get(F.SESSION_ID)), "") or path.stem)
+        groups = _stretches(recs, path)
+        for i, grp in enumerate(groups):
+            last = i == len(groups) - 1
+            row, tids, _ = _parse(path, grp, partial and last, now, sid)
+            tool_ids.update(tids)
+            if last:
+                # The harness total is the whole run's; trust it only when nothing was logged after it.
+                after = None
+                for r in grp:
+                    if r.get(F.TYPE) == F.RECORD_COST_STATE and F.COST_TOTAL in r:
+                        after = float(r[F.COST_TOTAL])
+                    elif r.get(F.TYPE) == "assistant" and (r.get(F.MESSAGE) or {}).get(F.MSG_MODEL) != F.MODEL_SYNTHETIC:
+                        after = None
+                row.harness_cost_usd = after
+                row.finished = (not partial) and (now - _utc(row.end)).total_seconds() > F.MAIN_IDLE_FINISHED_S
+            else:
+                row.finished = True
+            rows.append(row)
     elif not sub_dir.is_dir():
         raise FileNotFoundError(str(path))
     if sub_dir.is_dir():
