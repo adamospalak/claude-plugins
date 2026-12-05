@@ -1,0 +1,12 @@
+{
+  "name": "orchestration-suite",
+  "description": "Claude Code plugins for planning, building and verifying jobs.",
+  "owner": {"name": "Plugin author"},
+  "plugins": [
+    {
+      "name": "orchestration",
+      "source": "./orchestration",
+      "description": "Plan, build and verify jobs with records, approvals and hooks."
+    }
+  ]
+}

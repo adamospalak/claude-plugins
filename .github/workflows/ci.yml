@@ -1,0 +1,17 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Validate plugin
+        run: claude plugin validate --strict orchestration
+      - name: Unit tests
+        run: python3 -m unittest discover -s orchestration/tests
+      - name: Schema copies
+        run: python3 tools/check_schema_copies.py

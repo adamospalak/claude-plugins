@@ -1,0 +1,8 @@
+{
+  "name": "orchestration",
+  "version": "0.1.0",
+  "description": "Plan, build and verify jobs with records, approvals and hooks.",
+  "license": "MIT",
+  "author": {"name": "Plugin author"},
+  "engines": {"claude-code": ">=2.1.337"}
+}

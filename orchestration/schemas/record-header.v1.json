@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Record header v1",
+  "type": "object",
+  "required": ["type", "header_version", "body_version", "id", "time", "producer", "host", "repo", "branch", "commit", "session_id", "sensitivity", "links", "body"],
+  "properties": {
+    "type": {"type": "string"},
+    "header_version": {"type": "integer", "const": 1},
+    "body_version": {"type": "integer"},
+    "id": {"type": "string", "description": "UUIDv7, unique across Macs"},
+    "time": {"type": "string", "description": "UTC, ISO 8601"},
+    "producer": {"type": "string", "description": "plugin and version"},
+    "host": {"type": "string"},
+    "repo": {"type": "string"},
+    "branch": {"type": "string"},
+    "commit": {"type": "string"},
+    "session_id": {"type": "string"},
+    "sensitivity": {"type": "string", "enum": ["normal", "private", "restricted"]},
+    "links": {"type": "array", "items": {"type": "string"}},
+    "body": {"type": "object"}
+  }
+}
