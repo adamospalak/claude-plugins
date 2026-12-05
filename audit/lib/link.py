@@ -14,9 +14,9 @@ OUTCOMES = ("accept", "fix", "reject")
 _FORMS = {
     "build": r"build(?:s|er|ers|ing)?",
     "review": r"review(?:s|ed|er|ers|ing)?",
-    "research": r"research(?:es|ed|er|ers|ing)?",
+    "research": r"(?:research(?:es|ed|er|ers|ing)?|scout(?:s|ed|ing)?|explore(?:s|d|r|rs)?|exploring)",
     "verify": r"verif(?:y|ies|ied|ier|iers|ying)",
-    "design": r"design(?:s|ed|er|ers|ing)?",
+    "design": r"(?:design(?:s|ed|er|ers|ing)?|brainstorm(?:s|ed|ing)?)",
     "plan": r"plan(?:s|ned|ner|ners|ning)?",
 }
 _PATTERNS = {k: re.compile(r"\b" + v + r"\b", re.IGNORECASE) for k, v in _FORMS.items()}
@@ -59,15 +59,17 @@ def _kind_from_text(text: str | None) -> str | None:
     return best[1] if best else None
 
 
-def _fallback_kind(r: UsageRow) -> str | None:
-    kind = _kind_from_text(r.description)
-    if kind:
-        return kind
-    if r.skills:
-        return r.skills[0]
-    if r.agent_type:
-        return r.agent_type
-    return "chat" if r.agent_id is None else None
+def _fallback_kind(r: UsageRow) -> str:
+    """Kind stays inside KINDS plus chat and other; raw skill and agent names belong to --by skill and --by agent.
+
+    Order: a task word in the description, then in the agent type, then in a skill name (in order invoked);
+    else chat for a main session and other for a subagent.
+    """
+    for text in [r.description, r.agent_type] + list(r.skills or []):
+        kind = _kind_from_text(text)
+        if kind:
+            return kind
+    return "chat" if r.agent_id is None else "other"
 
 
 def _outcome(body: dict) -> str | None:

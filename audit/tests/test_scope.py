@@ -145,7 +145,9 @@ class ScopeTest(unittest.TestCase):
         write_log(self.config, "p1", "aaa", repo)
         out = subprocess.run([sys.executable, AUDIT, "usage"], capture_output=True, text=True,
                              env=env, cwd=str(repo), timeout=60)
-        self.assertIn("1 session logs in scope", out.stdout)
+        # the log is in scope: the report runs (its layout is test_report's business)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("no sessions found", out.stdout)
 
 
 if __name__ == "__main__":

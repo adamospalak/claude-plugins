@@ -65,16 +65,23 @@ class LinkTest(unittest.TestCase):
             self.assertEqual(r.kind, want, text)
 
     def test_description_whole_word_only(self):
-        r = link_rows([row(agent="x", description="preview explanation", agent_type="scout")], RECORDS)[0]
-        self.assertEqual(r.kind, "scout")
+        # "preview" holds "review" and "explanation" holds "plan" only inside words: neither counts
+        r = link_rows([row(agent="x", description="preview explanation", agent_type="helper")], RECORDS)[0]
+        self.assertEqual(r.kind, "other")
 
     def test_skill_fallback(self):
-        r = link_rows([row(agent="x", description="do stuff", skills=["brainstorm", "other"], agent_type="t")], RECORDS)[0]
-        self.assertEqual(r.kind, "brainstorm")
+        r = link_rows([row(agent="x", description="do stuff", skills=["tidy", "superpowers:writing-plans"], agent_type="t")], RECORDS)[0]
+        self.assertEqual(r.kind, "plan")
+        r = link_rows([row(agent=None, session="zz", skills=["superpowers:brainstorming"])], RECORDS)[0]
+        self.assertEqual(r.kind, "design")
 
     def test_agent_type_fallback(self):
         r = link_rows([row(agent="x", agent_type="Explore")], RECORDS)[0]
-        self.assertEqual(r.kind, "Explore")
+        self.assertEqual(r.kind, "research")
+        r = link_rows([row(agent="x", agent_type="builder")], RECORDS)[0]
+        self.assertEqual(r.kind, "build")
+        r = link_rows([row(agent="x", agent_type="general-purpose", skills=["tidy"])], RECORDS)[0]
+        self.assertEqual(r.kind, "other")
 
     def test_main_row_kind_chat(self):
         r = link_rows([row(session="other", agent=None)], RECORDS)[0]

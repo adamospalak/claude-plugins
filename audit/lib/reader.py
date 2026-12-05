@@ -138,6 +138,8 @@ def _parse(path: Path, recs: list, partial: bool, now: datetime):
             if key:
                 keys[key] = keys.get(key, 0) + 1
 
+    ordered = sorted(stamps)
+    active = sum(min((b - a).total_seconds(), F.ACTIVE_GAP_CAP_S) for a, b in zip(ordered, ordered[1:]))
     start = min(stamps) if stamps else _utc(now)
     end = max(stamps) if stamps else _utc(now)
     first = recs[0] if recs else {}
@@ -145,7 +147,7 @@ def _parse(path: Path, recs: list, partial: bool, now: datetime):
         session_id=str(first.get(F.SESSION_ID) or path.stem),
         agent_id=None,
         project_dir=str(next((r[F.CWD] for r in recs if F.CWD in r), "")),
-        start=start, end=end, wall_s=(end - start).total_seconds(),
+        start=start, end=end, wall_s=(end - start).total_seconds(), active_s=active,
         models=models, tokens=tokens, output_estimated=estimated,
         tool_calls=calls, tool_errors=errors,
         repeated_reads=sum(n - 1 for n in keys.values()),

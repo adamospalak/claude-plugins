@@ -76,6 +76,10 @@ META_SPAWN_DEPTH = "spawnDepth"
 # A main session counts as finished after this long with no new entry.
 MAIN_IDLE_FINISHED_S = 2 * 60 * 60
 
+# Active time sums the gaps between consecutive timestamps, each gap capped here, so a session
+# left open for days does not count its idle time.
+ACTIVE_GAP_CAP_S = 5 * 60
+
 # Added by the reader build (keys the first pin missed).
 RECORD_COST_STATE = "cost-state"       # record type holding the harness running total
 COST_TOTAL = "totalCostUSD"

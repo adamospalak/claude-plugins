@@ -18,7 +18,7 @@ class UsageRow:
     project_dir: str                # the working directory the log recorded
     start: datetime
     end: datetime
-    wall_s: float
+    wall_s: float                   # last timestamp minus first, idle included
     models: list = field(default_factory=list)           # model names, first-seen order
     tokens: dict = field(default_factory=empty_tokens)   # keys TOKEN_KEYS
     output_estimated: bool = False  # True when output_est is an estimate (records without output details)
@@ -32,7 +32,8 @@ class UsageRow:
     skills: list = field(default_factory=list)           # skills invoked, in order
     finished: bool = False
     cc_version: str = ""
-    harness_cost_usd: float | None = None   # never from logs; set by compare from harness results
+    active_s: float = 0.0           # gaps between timestamps, each capped at fields.ACTIVE_GAP_CAP_S
+    harness_cost_usd: float | None = None   # main rows: last cost-state total (whole run); compare sets it from eval results
     kind: str | None = None         # task kind, set by link.py
     outcome: str | None = None      # accept, fix or reject, set by link.py
     receipt_id: str | None = None   # set by link.py when a receipt matched
