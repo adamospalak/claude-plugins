@@ -202,16 +202,12 @@ class CliTest(unittest.TestCase):
             self.assertTrue(data["field"])
             self.assertIn("bad1.jsonl", data["path"])
 
-    def test_cli_json_and_record_notice(self):
+    def test_cli_json(self):
         with tempfile.TemporaryDirectory() as d:
             p = write_log(Path(d), "ok1")
             code, out, _ = run_cli(args(json=True), [p])
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out)["sessions"], 1)
-            code, out, _ = run_cli(args(record=True), [p])
-            self.assertEqual(code, 0)
-            self.assertIn("recording comes in a later version", out)
-            self.assertIn("1 sessions", out)
 
     def test_since_drops_old_rows(self):
         with tempfile.TemporaryDirectory() as d:
@@ -239,6 +235,14 @@ class CliTest(unittest.TestCase):
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual(json.loads(out.stdout)["sessions"], 1)
+            # --record writes the finished row into this repo's .records, once
+            for want in (1, 0):
+                out = subprocess.run([sys.executable, str(PLUGIN / "scripts" / "audit"), "usage", "--record",
+                                      "--since", "2026-01-01"], cwd=str(repo), env=env,
+                                     capture_output=True, text=True, timeout=60)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertIn("Recorded %d new audit-result records" % want, out.stdout)
+            self.assertEqual(len(list((repo / ".records" / "audit_result").glob("*.json"))), 1)
 
 
 if __name__ == "__main__":

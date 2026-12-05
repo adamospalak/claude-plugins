@@ -200,10 +200,14 @@ def cli(args, logs, since, now) -> int:
     root = None if args.all_projects else scope.main_root(Path.cwd())
     rows = link_rows(rows, (root / ".records") if root is not None else Path(os.devnull) / "none")
     table = usage_table(rows, group_launches(rows), args.by, since=since, now=now)
+    if args.record:
+        from .recording import record_rows
+        table["recorded"] = record_rows(rows, Path.cwd(), args.all_projects)
     if args.json:
         print(json.dumps(table))
     else:
         print(render(table))
-    if args.record:
-        print("recording comes in a later version")
+        if args.record:
+            print("Recorded %d new audit-result records (finished rows only; reruns add nothing)."
+                  % table["recorded"])
     return 0
