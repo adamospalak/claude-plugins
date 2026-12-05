@@ -3,6 +3,17 @@
   "version": "0.1.0",
   "description": "Where your Claude Code usage and time go, what a launch of N agents will cost, and whether a plugin or skill change helped.",
   "license": "MIT",
-  "author": {"name": "Plugin author"},
-  "engines": {"claude-code": ">=2.1.337"}
+  "author": {
+    "name": "Plugin author"
+  },
+  "engines": {
+    "claude-code": ">=2.1.337"
+  },
+  "userConfig": {
+    "meter_file": {
+      "type": "file",
+      "title": "Meter file",
+      "description": "Where the statusline tap appends window readings. Leave empty to skip the window share."
+    }
+  }
 }
