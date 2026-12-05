@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from orch import approval, brief, checks, claims, jobs, messages, receipt, records, transcript
+from orch import approval, brief, checks, claims, jobs, messages, receipt, records, run, transcript
 
 REQUEST = ".approval-request.json"
 YES = "Yes, approve (Recommended)"
@@ -212,6 +212,40 @@ def _cmd_flush(a, cwd):
     return 0
 
 
+def _cmd_run(a, cwd):
+    chosen = [x for x in (a.request, a.job, a.contract) if x]
+    if len(chosen) != 1:
+        raise UsageError("run needs exactly one of --request, --job, --contract")
+    if a.request:
+        return run.run_claude(cwd, run.request_prompt(a.request), "request", _session())
+    if a.job:
+        job = _job(cwd, a.job)
+        if not (job / "plan.md").exists():
+            raise UsageError("%s has no plan.md" % job.name)
+        ok, changed = approval.valid(cwd, job, "plan")
+        if not ok:
+            _out("refusing: plan approval not valid for %s: %s" % (job.name, ", ".join(changed)))
+            return 1
+        return run.run_claude(cwd, run.job_prompt(job.name), "job " + job.name, _session())
+    contract = Path(a.contract)
+    if not contract.is_file():
+        raise UsageError("no contract at %s" % a.contract)
+    if not run.contract_approved(cwd, contract):
+        _out("refusing: no matching contract approval for %s" % contract.resolve())
+        return 1
+    return run.run_claude(cwd, run.contract_prompt(contract.resolve()), "contract", _session())
+
+
+def _cmd_resume(a, cwd):
+    job = _job(cwd, a.job)
+    holder = run.claim_holder(cwd, job.name)
+    if holder and holder != _session():
+        _out("refusing: %s is claimed by session %s" % (job.name, holder))
+        return 1
+    phase = jobs.latest_phase(job)
+    return run.run_claude(cwd, run.resume_prompt(job.name, phase), "resume " + job.name, _session())
+
+
 def _build() -> argparse.ArgumentParser:
     p = _Parser(prog="orch")
     sub = p.add_subparsers(dest="cmd", parser_class=_Parser)
@@ -262,6 +296,11 @@ def _build() -> argparse.ArgumentParser:
     sp.add_argument("--window", type=int, default=DEFAULT_WINDOW)
     add("status", _cmd_status)
     add("flush", _cmd_flush)
+    sp = add("run", _cmd_run)
+    sp.add_argument("--request")
+    sp.add_argument("--job")
+    sp.add_argument("--contract")
+    add("resume", _cmd_resume).add_argument("job")
     return p
 
 
