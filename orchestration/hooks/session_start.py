@@ -24,17 +24,43 @@ def _compact(root, job):
     return "\n\n".join(parts)
 
 
+def _inbox(cwd, root, claimed):
+    """Unhandled messages for the claimed job, or for every build job when nothing is claimed."""
+    from orch import jobs, messages
+    names = [claimed.name] if claimed is not None else \
+        [j.name for j in jobs.list_jobs(root) if jobs.latest_phase(j) == "build"]
+    msgs = []
+    for n in names:
+        msgs.extend(messages.unhandled(cwd, n))
+    return msgs
+
+
+def _out(cwd, root, text, claimed):
+    from orch import records
+    records.flush(cwd)
+    msgs = _inbox(cwd, root, claimed)
+    if msgs:
+        from session_events import inbox_text
+        text = text + "\n\n" + inbox_text(msgs) if text else inbox_text(msgs)
+    out = _common.context("SessionStart", text)
+    mdir = records.records_dir(cwd) / "message"
+    mdir.mkdir(parents=True, exist_ok=True)
+    out["hookSpecificOutput"]["watchPaths"] = [str(mdir)]
+    return out
+
+
 def handler(data):
-    root = _common.jobs_root(data.get("cwd"))
+    cwd = data.get("cwd")
+    root = _common.jobs_root(cwd)
     if not root:
         return None
     from orch import jobs
     source = data.get("source")
+    claimed = _common.claimed_job(root, data.get("session_id"))
     if source == "compact":
-        job = _common.claimed_job(root, data.get("session_id"))
-        if job is None:
+        if claimed is None:
             return None
-        return _common.context("SessionStart", _compact(root, job))
+        return _out(cwd, root, _compact(root, claimed), claimed)
     if source not in ("startup", "clear"):
         return None
     lines = [NOTE]
@@ -42,7 +68,7 @@ def handler(data):
         if jobs.latest_phase(job) == "build":
             lines.append("Unfinished build job %s, next checkpoint %s: say 'continue the build'."
                          % (job.name, _common.next_checkpoint(job)))
-    return _common.context("SessionStart", "\n".join(lines))
+    return _out(cwd, root, "\n".join(lines), claimed)
 
 
 if __name__ == "__main__":

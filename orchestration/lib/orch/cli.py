@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from orch import approval, brief, checks, claims, jobs, receipt, records, transcript
+from orch import approval, brief, checks, claims, jobs, messages, receipt, records, transcript
 
 REQUEST = ".approval-request.json"
 YES = "Yes, approve (Recommended)"
@@ -93,9 +93,32 @@ def _cmd_receipt(a, cwd):
         for p in problems:
             _out(p)
         return 1
-    r = receipt.write(rec, bpath, cwd=cwd, session_id=_session(), agent_id=a.agent_id,
-                      transcript_path=a.transcript, parent_transcript_path=None)
+    orig = receipt.records.write_record
+
+    def with_links(*args, **kw):
+        kw["links"] = list(kw.get("links", ())) + list(a.link or [])
+        return orig(*args, **kw)
+
+    receipt.records.write_record = with_links
+    try:
+        r = receipt.write(rec, bpath, cwd=cwd, session_id=_session(), agent_id=a.agent_id,
+                          transcript_path=a.transcript, parent_transcript_path=None)
+    finally:
+        receipt.records.write_record = orig
     _out("receipt %s" % r["id"])
+    return 0
+
+
+def _cmd_send(a, cwd):
+    text = _stdin_text()
+    if not text.strip():
+        raise UsageError("send needs the message text on stdin")
+    job = _job(cwd, a.job)
+    try:
+        m = messages.send(cwd, job.name, a.kind, text.rstrip("\n"), a.sender)
+    except ValueError as e:
+        raise UsageError(str(e))
+    _out("message %s" % m["id"])
     return 0
 
 
@@ -214,6 +237,11 @@ def _build() -> argparse.ArgumentParser:
     sp.add_argument("--brief", required=True)
     sp.add_argument("--agent-id", dest="agent_id")
     sp.add_argument("--transcript")
+    sp.add_argument("--link", action="append", default=[])
+    sp = add("send", _cmd_send)
+    sp.add_argument("job")
+    sp.add_argument("--kind", required=True)
+    sp.add_argument("--from", dest="sender", required=True)
     sp = add("verdict", _cmd_verdict)
     sp.add_argument("receipt_id")
     g = sp.add_mutually_exclusive_group(required=True)

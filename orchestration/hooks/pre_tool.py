@@ -112,6 +112,53 @@ def _handback(data, cwd, tin):
     return _common.deny("Receipt refused (try %d of %d): %s" % (n + 1, MAX_DENIALS, "; ".join(problems)))
 
 
+STOP_REASON = ("A stop message for job %s is unhandled (message %s from %s). Allowed now: edits to the job's "
+               "plan.md, scripts/orch commands, TaskStop and SubagentHandback. Write the Progress section "
+               "of plan.md, then write a PARTIAL receipt that links the stop id (orch receipt <file> --brief "
+               "<brief> --link %s), then end your turn. Tool refused: %s.")
+_ORCH_FIRST = re.compile(r"^\s*(?:[\w.~${}\"'/-]*/)?scripts/orch(?:[\"']|\s|$)")
+
+
+def _orch_only(command):
+    if "`" in command or "$(" in command:
+        return False
+    first = command.strip().split("\n", 1)[0]
+    if re.search(r"[;&|>]|<<<", first.replace("<<", "")) or not _ORCH_FIRST.match(first):
+        return False
+    return True
+
+
+def _stop_allows(tool, tin, job, cwd):
+    if tool in ("TaskStop", "SubagentHandback"):
+        return True
+    if not isinstance(tin, dict):
+        return False
+    if tool in ("Edit", "Write"):
+        fp = tin.get("file_path")
+        if not isinstance(fp, str) or not fp:
+            return False
+        p = os.path.normpath(fp if os.path.isabs(fp) else os.path.join(cwd, fp))
+        return p.endswith(os.sep + os.path.join("docs", "jobs", job.name, "plan.md"))
+    if tool == "Bash":
+        return isinstance(tin.get("command"), str) and _orch_only(tin["command"])
+    return False
+
+
+def _stop_check(data, cwd, tool, tin):
+    root = _common.jobs_root(cwd)
+    if not root:
+        return None
+    job = _common.claimed_job(root, data.get("session_id"))
+    if job is None:
+        return None
+    from orch import messages
+    stops = messages.unhandled(cwd, job.name, "stop")
+    if not stops or _stop_allows(tool, tin, job, cwd):
+        return None
+    s = stops[0]
+    return _common.deny(STOP_REASON % (job.name, s["id"], s.get("body", {}).get("sender"), s["id"], tool))
+
+
 def handler(data):
     cwd = data.get("cwd")
     tool = data.get("tool_name")
@@ -122,6 +169,9 @@ def handler(data):
         target = tin.get("command") if tool == "Bash" else json.dumps(tin)
         if isinstance(target, str) and ".records/approval" in target:
             return _common.deny("Approval records are written only by the approval hook, never by an agent.")
+    stop = _stop_check(data, cwd, tool, tin)
+    if stop:
+        return stop
     if tool == "Agent" and isinstance(tin, dict) and tin.get("subagent_type") == WORKER:
         return _gate(data, cwd, tin)
     if tool == "Workflow" and isinstance(tin, dict) and WORKER in json.dumps(tin):
