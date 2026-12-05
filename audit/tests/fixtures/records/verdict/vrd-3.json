@@ -1,0 +1,1 @@
+{"type": "verdict", "header_version": 1, "body_version": 1, "id": "vrd-3", "time": "2026-01-01T09:00:00Z", "producer": "fixture 0", "host": "h", "repo": "r", "branch": "b", "commit": "c", "session_id": "sess-a", "sensitivity": "normal", "links": ["rcpt-1"], "body": {"receipt_id": "rcpt-1", "outcome": "fix"}}

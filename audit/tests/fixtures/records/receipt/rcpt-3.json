@@ -1,0 +1,1 @@
+{"type": "receipt", "header_version": 1, "body_version": 1, "id": "rcpt-3", "time": "2026-01-01T12:00:00Z", "producer": "fixture 0", "host": "h", "repo": "r", "branch": "b", "commit": "c", "session_id": "sess-a", "sensitivity": "normal", "links": [], "body": {"state": "COMPLETE", "kind": "chore", "agent_id": "ag3"}}

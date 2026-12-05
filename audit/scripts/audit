@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""audit: where Claude Code usage and time go, what a launch will cost, whether a change helped.
+
+Exit codes: 0 ok, 1 refused or error, 2 usage error.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from lib import commands  # noqa: E402
+
+BY_CHOICES = ("kind", "skill", "agent", "model", "outcome", "day")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="audit",
+        description="Read Claude Code session logs and plugin eval results. "
+                    "Subcommands: usage, estimate, compare, meter-tap.")
+    sub = p.add_subparsers(dest="command", metavar="{usage,estimate,compare,meter-tap}")
+    sub.required = True
+
+    u = sub.add_parser("usage", help="where usage and time went, grouped")
+    when = u.add_mutually_exclusive_group()
+    when.add_argument("--since", metavar="DATE", help="from this date (YYYY-MM-DD)")
+    when.add_argument("--week", action="store_true", help="the last 7 days (default)")
+    when.add_argument("--day", action="store_true", help="the last 24 hours")
+    u.add_argument("--by", choices=BY_CHOICES, default="kind")
+    u.add_argument("--all-projects", action="store_true", help="every project on this machine")
+    u.add_argument("--record", action="store_true", help="write audit-result records for finished rows")
+    u.add_argument("--json", action="store_true")
+
+    e = sub.add_parser("estimate", help="what N agents of a kind usually cost")
+    e.add_argument("--kind", required=True)
+    e.add_argument("--agents", type=int, required=True)
+    e.add_argument("--model")
+    e.add_argument("--json", action="store_true")
+
+    c = sub.add_parser("compare", help="did a change help, through claude plugin eval")
+    c.add_argument("a", nargs="?", help="plugin or skill path A")
+    c.add_argument("b", nargs="?", help="plugin or skill path B")
+    c.add_argument("--plain", action="store_true", help="compare A against plain Claude Code")
+    c.add_argument("--setup", metavar="ARM_FILE", help="score a setup through the headless runner")
+    c.add_argument("--cases", metavar="DIR", help="case folder (default: the plugin's sample cases)")
+    c.add_argument("--runs", type=int, default=1)
+    c.add_argument("--yes", action="store_true", help="skip the go prompt (the plan still prints)")
+
+    sub.add_parser("meter-tap", help="append a window reading from statusline JSON on stdin")
+    return p
+
+
+def main(argv: list | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    handler = {
+        "usage": commands.usage,
+        "estimate": commands.estimate,
+        "compare": commands.compare,
+        "meter-tap": commands.meter_tap,
+    }[args.command]
+    return handler(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

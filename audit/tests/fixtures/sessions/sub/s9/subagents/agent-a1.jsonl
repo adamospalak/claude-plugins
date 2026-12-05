@@ -1,0 +1,2 @@
+{"type":"assistant","sessionId":"s9","timestamp":"2026-12-04T10:00:10Z","agentId":"a1","cwd":"/work/proj","version":"9.9.1","message":{"id":"sm1","model":"model-a","usage":{"input_tokens":5,"output_tokens":20},"content":[{"type":"text","text":"SECRETTEXT"}]}}
+{"type":"assistant","sessionId":"s9","timestamp":"2026-12-04T10:00:30Z","agentId":"a1","cwd":"/work/proj","version":"9.9.1","message":{"id":"sm2","model":"model-a","usage":{"input_tokens":5,"output_tokens":30},"content":[]}}

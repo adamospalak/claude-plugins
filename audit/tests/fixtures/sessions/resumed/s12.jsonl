@@ -1,0 +1,6 @@
+{"type":"assistant","sessionId":"s12","timestamp":"2026-12-04T06:00:00Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m1","model":"model-a","usage":{"input_tokens":10,"output_tokens":1},"content":[]}}
+{"type":"assistant","sessionId":"s12","timestamp":"2026-12-04T06:01:00Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m2","model":"model-a","usage":{"input_tokens":20,"output_tokens":2},"content":[]}}
+{"type":"cost-state","sessionId":"s12","totalCostUSD":0.4}
+{"type":"assistant","sessionId":"s12","timestamp":"2026-12-04T09:01:00Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m3","model":"model-a","usage":{"input_tokens":300,"output_tokens":3},"content":[]}}
+{"type":"assistant","sessionId":"s12","timestamp":"2026-12-04T09:02:00Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m4","model":"model-a","usage":{"input_tokens":400,"output_tokens":4},"content":[]}}
+{"type":"cost-state","sessionId":"s12","totalCostUSD":0.9}

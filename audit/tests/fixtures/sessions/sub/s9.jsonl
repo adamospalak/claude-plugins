@@ -1,0 +1,2 @@
+{"type":"assistant","sessionId":"s9","timestamp":"2026-12-04T10:00:00Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m1","model":"model-a","usage":{"input_tokens":5,"output_tokens":3},"content":[{"type":"text","text":"SECRETTEXT"}]}}
+{"type":"assistant","sessionId":"s9","timestamp":"2026-12-04T10:00:05Z","cwd":"/work/proj","version":"9.9.1","message":{"id":"m2","model":"model-a","usage":{"input_tokens":5,"output_tokens":4},"content":[{"type":"tool_use","id":"toolu_launch","name":"Agent","input":{"description":"SECRETTEXT"}}]}}
