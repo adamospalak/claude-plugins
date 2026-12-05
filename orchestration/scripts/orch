@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""orch: bookkeeping for jobs, briefs, receipts, approvals and claims."""
+import os
+import sys
+
+_HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(_HERE, "..", "lib"))
+
+from orch import cli  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(cli.main(sys.argv[1:]))
