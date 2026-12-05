@@ -66,7 +66,7 @@ class JudgeTest(unittest.TestCase):
             judge.judge_one("the prompt", STUB, dict(os.environ))
         call = json.loads(self.log.read_text().splitlines()[0])
         argv = call["argv"]
-        self.assertEqual(argv[:7], ["-p", "--model", "opus", "--output-format", "json", "--tools", ""])
+        self.assertEqual(argv[:8], ["-p", "--model", "opus", "--output-format", "json", "--tools", "", "--"])  # a prompt after --tools is read as a tool name
         self.assertEqual(argv[-1], "the prompt")
         self.assertEqual(call["stdin"], "")
         cwd = Path(call["cwd"]).resolve()

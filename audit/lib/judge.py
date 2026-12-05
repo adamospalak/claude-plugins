@@ -72,7 +72,7 @@ def judge_one(prompt: str, claude: str, env=None, timeout: int = 900) -> dict:
     work = tempfile.mkdtemp(prefix="judge-")
     try:
         try:
-            r = subprocess.run([claude, "-p", "--model", "opus", "--output-format", "json", "--tools", "", prompt],
+            r = subprocess.run([claude, "-p", "--model", "opus", "--output-format", "json", "--tools", "", "--", prompt],  # --tools takes a list: -- ends it
                                cwd=work, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                                text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
