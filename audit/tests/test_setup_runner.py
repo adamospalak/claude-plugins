@@ -60,6 +60,19 @@ class SetupRunnerTest(unittest.TestCase):
         self.assertEqual(c["stdin"], "")
         self.assertTrue(str(Path(c["cwd"]).resolve()).startswith(str(self.run_root.resolve())))
 
+    def test_arm_args_before_prompt(self):
+        self.arm["args"] = ["--permission-mode", "auto", "--max-budget-usd", "3"]
+        self.run_it(self.case())
+        argv = self.calls()[0]["argv"]
+        self.assertEqual(argv[5:9], ["--permission-mode", "auto", "--max-budget-usd", "3"])
+        self.assertEqual(argv[-1], "Greet me.")
+
+    def test_arm_args_must_be_text_list(self):
+        p = self.tmp / "bad-arm.json"
+        p.write_text(json.dumps(dict(self.arm, args="--x")))
+        with self.assertRaises(ValueError):
+            setup_runner.load_arm(p)
+
     def test_config_path_sets_config_dir(self):
         self.arm["config"] = str(self.tmp / "cfg")
         self.run_it(self.case())
@@ -128,7 +141,10 @@ class SetupRunnerTest(unittest.TestCase):
         self.assertEqual(path.parent, self.tmp / "out")
         res = json.loads(path.read_text())
         run = res["cases"][0]["arms"]["with"][0]
-        self.assertEqual((run["costUsd"], run["durationSeconds"], run["turns"]), (0.002, 1.5, 3))
+        # duration is the runner's own clock; claude -p's duration_ms is kept as harnessDurationSeconds
+        self.assertEqual((run["costUsd"], run["harnessDurationSeconds"], run["turns"]), (0.002, 1.5, 3))
+        self.assertGreater(run["durationSeconds"], 0)
+        self.assertLess(run["durationSeconds"], 60)
         self.assertEqual(run["tokens"], 135)
         table = compare.compare_table(path, None)
         self.assertEqual(table["cases"]["a"]["a"]["passes"], 2)

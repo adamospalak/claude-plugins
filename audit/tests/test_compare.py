@@ -99,6 +99,14 @@ class CompareTests(Base):
         self.assertFalse((self.tmp / "work" / "results").exists())
         self.assertNotEqual(code, 0)
 
+    def test_eval_exit_1_with_results_is_read(self):
+        a = self.plugin("pa")
+        cases = self.cases({"greet": {"with": [False]}})
+        with mock.patch.dict(os.environ, {"FAKE_EVAL_THRESHOLD_EXIT": "1"}):
+            code, out = self.run_cli(self.args(a, cases=str(cases), runs=1))
+        self.assertEqual(code, 0, out)
+        self.assertIn("greet", out)
+
     def test_results_never_in_repo(self):
         before = tree(REPO)
         cases = self.cases({"greet": None})

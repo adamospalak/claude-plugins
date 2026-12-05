@@ -135,7 +135,9 @@ def run_side(staged, runs, plain, claude=None, dest=None, label="side", results_
             proc.kill()
             proc.wait()
             raise
-    if code != 0 or not out.exists():
+    # plugin eval exits 1 when a case scores below its threshold and 2 when its cost ceiling stops it;
+    # both still write the results file, which is what counts
+    if code not in (0, 1, 2) or not out.exists():
         try:
             tail = err_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-5:]
         except OSError:
