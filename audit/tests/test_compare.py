@@ -219,10 +219,10 @@ class CompareTests(Base):
         self.assertEqual(plan["total_runs"], 4)
         self.assertAlmostEqual(plan["expected_cost_usd"], 0.004)
 
-    def test_setup_arm_later(self):
-        code, out = self.run_cli(self.args(self.plugin("pa"), setup="x.json"))
-        self.assertEqual(code, 1)
-        self.assertIn("setup arms come in a later version", out)
+    def test_setup_missing_arm_file_is_usage_error(self):
+        code, out = self.run_cli(self.args(self.plugin("pa"), setup="no-such-arm.json"))
+        self.assertEqual(code, 2)
+        self.assertIn("arm file unreadable", out)
 
     def test_stage_is_outside_repo(self):
         cases = self.cases({"greet": None})

@@ -157,3 +157,16 @@ class Meter:
         basis = ("calibrated on %d sessions, %.1f single-session hours; account-wide; other machines not seen"
                  % (cal.sessions[window], cal.hours[window]))
         return pct, basis
+
+
+def from_env(rows):
+    """A calibrated Meter from the configured meter file, or None (no file set, unreadable, too little history)."""
+    try:
+        path = _meter_path()
+        if not path:
+            return None
+        m = Meter(path)
+        m.calibrate(rows)
+        return m
+    except Exception:
+        return None

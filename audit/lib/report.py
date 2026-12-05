@@ -199,7 +199,8 @@ def cli(args, logs, since, now) -> int:
     # a missing records folder only means no receipts and no outcomes.
     root = None if args.all_projects else scope.main_root(Path.cwd())
     rows = link_rows(rows, (root / ".records") if root is not None else Path(os.devnull) / "none")
-    table = usage_table(rows, group_launches(rows), args.by, since=since, now=now)
+    from .meter import from_env
+    table = usage_table(rows, group_launches(rows), args.by, meter=from_env(rows), since=since, now=now)
     if args.record:
         from .recording import record_rows
         table["recorded"] = record_rows(rows, Path.cwd(), args.all_projects)

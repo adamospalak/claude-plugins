@@ -77,14 +77,9 @@ def estimate(launches, kind, agents, model=None, meter=None):
 def _meter(rows):
     try:
         from . import meter as mod
-        path = mod._meter_path()
-        if not path:
-            return None
-        m = mod.Meter(path)
-        m.calibrate(rows)
-        return m
-    except Exception:
+    except ImportError:
         return None
+    return mod.from_env(rows)
 
 
 def cli(args) -> int:

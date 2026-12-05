@@ -13,7 +13,6 @@ from . import config
 from .reader import LogFormatError, read_session
 
 NOT_CALIBRATED = "judge not calibrated"
-SETUP_LATER = "setup arms come in a later version"
 _SKIP = shutil.ignore_patterns(".git", "__pycache__", "results")
 
 
@@ -196,10 +195,43 @@ def format_table(table: dict, two: bool) -> str:
     return "\n".join(lines)
 
 
+def _cli_setup(args) -> int:
+    from . import setup_runner
+    try:
+        arm = setup_runner.load_arm(args.setup)
+    except ValueError as e:
+        print(str(e))
+        return 2
+    cases_dir = Path(args.cases) if args.cases else (Path(args.a) / "evals" if args.a else None)
+    if cases_dir is None or not case_dirs(cases_dir):
+        print("no cases found: give --cases with a folder of cases")
+        return 2
+    runs = max(1, int(args.runs or 1))
+    n = len(case_dirs(cases_dir))
+    print("cases: %d" % n)
+    print("runs per case: %d" % runs)
+    print("total runs: %d" % (n * runs))
+    print("arm: %s" % arm["name"])
+    print("run root: %s" % arm["run_root"])
+    if not args.yes:
+        print("go? [y/N] ", end="", flush=True)
+        import sys
+        if sys.stdin.readline().strip().lower() != "y":
+            print("stopped, nothing ran")
+            return 1
+    dest = results_root(cases_dir) / datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S-%f")
+    try:
+        path = setup_runner.run_setup(arm, cases_dir, runs, dest=dest)
+    except KeyboardInterrupt:
+        print("interrupted; the copy in progress removed, results so far kept in %s" % dest)
+        return 130
+    print(format_table(compare_table(path, None), two=False))
+    return 0
+
+
 def cli(args) -> int:
     if getattr(args, "setup", None):
-        print(SETUP_LATER)
-        return 1
+        return _cli_setup(args)
     if not args.a:
         print("audit compare needs a plugin path")
         return 2
