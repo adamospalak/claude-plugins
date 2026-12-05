@@ -31,6 +31,10 @@ def load_arm(path) -> dict:
             raise ValueError("arm file needs a non-empty text %s" % key)
     if not Path(arm["folder"]).is_dir():
         raise ValueError("arm folder is not a folder: %s" % arm["folder"])
+    folder = Path(arm["folder"]).resolve()
+    run_root = Path(arm["run_root"]).resolve()
+    if run_root == folder or folder in run_root.parents:
+        raise ValueError("run_root must be outside the arm folder: %s" % arm["run_root"])
     env = arm.get("env", {})
     if not isinstance(env, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in env.items()):
         raise ValueError("arm env must map text to text")

@@ -184,14 +184,71 @@ class SetupRunnerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup_runner.load_arm(p)
 
+    def test_run_root_inside_folder_refused(self):
+        for rr in (self.folder, self.folder / "runs" / "deep"):
+            p = self.tmp / "arm.json"
+            p.write_text(json.dumps({"name": "m", "folder": str(self.folder), "run_root": str(rr),
+                                     "config": "own"}))
+            with self.assertRaises(ValueError) as cm:
+                setup_runner.load_arm(p)
+            self.assertIn("run_root", str(cm.exception))
+        ok = self.tmp / "arm2.json"
+        ok.write_text(json.dumps({"name": "m", "folder": str(self.folder), "run_root": str(self.run_root),
+                                  "config": "own"}))
+        self.assertEqual(setup_runner.load_arm(ok)["name"], "m")
+
+    def test_setup_cli_run_root_inside_folder_exit_2(self):
+        import io
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        p = self.tmp / "arm.json"
+        p.write_text(json.dumps({"name": "m", "folder": str(self.folder), "run_root": str(self.folder / "r"),
+                                 "config": "own"}))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = compare.cli(SimpleNamespace(a=None, b=None, plain=False, setup=str(p), cases=None,
+                                               runs=1, yes=True))
+        self.assertEqual(code, 2)
+        self.assertIn("run_root", out.getvalue())
+
+    def test_setup_writes_one_record(self):
+        import io
+        import subprocess
+        from contextlib import redirect_stdout
+        from types import SimpleNamespace
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True, capture_output=True)
+        cases = self.case()
+        old = os.getcwd()
+        os.chdir(str(repo))
+        self.addCleanup(os.chdir, old)
+        env = {"AUDIT_CLAUDE_BIN": STUB, "CLAUDE_PLUGIN_DATA": str(self.tmp / "data")}
+        arm = self.tmp / "arm.json"
+        arm.write_text(json.dumps(dict(self.arm, env={})))
+        with mock.patch.dict(os.environ, env), redirect_stdout(io.StringIO()):
+            code = compare.cli(SimpleNamespace(a=None, b=None, plain=False, setup=str(arm), cases=str(cases),
+                                               runs=2, yes=True))
+        self.assertEqual(code, 0)
+        found = list((repo / ".records" / "audit_result").glob("*.json"))
+        self.assertEqual(len(found), 1)
+        body = json.loads(found[0].read_text())["body"]
+        self.assertEqual(body["measured"], "compare-side")
+        self.assertEqual(body["runs"], 2)
+        self.assertEqual(body["passes"], 2)
+
 
 class SetupCliTest(unittest.TestCase):
     def test_cli_prints_plan_and_table(self):
         import io
         from contextlib import redirect_stdout
         from types import SimpleNamespace
-        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"AUDIT_CLAUDE_BIN": STUB}):
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(
+                os.environ, {"AUDIT_CLAUDE_BIN": STUB, "CLAUDE_PLUGIN_DATA": td + "/data"}):
             tmp = Path(td)
+            old = os.getcwd()
+            os.chdir(td)
+            self.addCleanup(os.chdir, old)
             (tmp / "setup").mkdir()
             arm = tmp / "arm.json"
             arm.write_text(json.dumps({"name": "mine", "folder": str(tmp / "setup"), "run_root": str(tmp / "runs"),

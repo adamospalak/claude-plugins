@@ -1,6 +1,7 @@
 """audit compare: run two plugins (or one against plain Claude Code) through `claude plugin eval`."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -28,12 +29,25 @@ def case_dirs(cases_dir) -> list:
     return sorted(p for p in root.iterdir() if p.is_dir() and (p / "prompt.md").exists())
 
 
+def _in_git_repo(path: Path) -> bool:
+    probe = Path(path).resolve()
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        out = subprocess.run(["git", "-C", str(probe), "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0
+
+
 def results_root(cases_dir) -> Path:
-    """Private results folder: the plugin's own sample cases (a folder named evals) keep theirs in
-    the plugin data folder; a --cases folder keeps its results beside it. Never inside a plugin."""
+    """Private results folder: never inside a git repo. Inside one, the plugin data folder keyed by
+    the cases path; otherwise a results folder beside the cases folder."""
     cases_dir = Path(cases_dir)
-    if cases_dir.name == "evals":
-        return config.plugin_data_dir() / "compare"
+    if _in_git_repo(cases_dir):
+        digest = hashlib.sha256(str(cases_dir.resolve()).encode()).hexdigest()[:12]
+        return config.plugin_data_dir() / "compare" / digest
     return cases_dir.parent / "results"
 
 
@@ -78,6 +92,12 @@ def stage(side, cases_dir) -> Path:
         shutil.copytree(str(side), str(staged), ignore=_SKIP, dirs_exist_ok=True)
         evals = staged / "evals"
         evals.mkdir(exist_ok=True)
+        if Path(cases_dir).resolve() != (Path(side) / "evals").resolve():
+            for child in list(evals.iterdir()):
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child)
+                else:
+                    child.unlink()
         for c in case_dirs(cases_dir):
             target = evals / c.name
             if target.exists():
@@ -174,6 +194,34 @@ def compare_table(results_a, results_b) -> dict:
     return {"cases": cases, "cost_usd": cost}
 
 
+def side_summary(table: dict, key: str, results_path) -> dict:
+    """One side's numbers across all cases, for its audit-result record."""
+    sides = [c[key] for c in table["cases"].values() if c[key] is not None]
+    runs = sum(s["runs"] for s in sides)
+    passes = sum(s["passes"] for s in sides)
+
+    def mean(field):
+        vals = [s[field] for s in sides]
+        return None if not vals or any(v is None for v in vals) else sum(vals) / len(vals)
+    try:
+        cost = float(json.loads(Path(results_path).read_text(encoding="utf-8")).get("costUsd") or 0)
+    except (OSError, ValueError):
+        cost = None
+    return {"cases": len(sides), "runs": runs, "passes": passes,
+            "pass_rate": passes / runs if runs else None,
+            "pass_k": 1 if sides and all(s["pass_k"] == 1 for s in sides) else 0,
+            "tokens_per_pass": mean("tokens_per_pass"), "seconds_per_pass": mean("seconds_per_pass"),
+            "harness_cost_usd": cost,
+            "judge_not_calibrated": any(c["judge_not_calibrated"] for c in table["cases"].values())}
+
+
+def _record_sides(table: dict, files: list) -> None:
+    from . import recording
+    for i, f in enumerate(files):
+        label = "a" if i == 0 else "b"
+        recording.record_compare_side(label, f, side_summary(table, label, f), Path.cwd())
+
+
 def _fmt(v, spec="%.0f") -> str:
     return "unknown" if v is None else spec % v
 
@@ -225,7 +273,12 @@ def _cli_setup(args) -> int:
     except KeyboardInterrupt:
         print("interrupted; the copy in progress removed, results so far kept in %s" % dest)
         return 130
-    print(format_table(compare_table(path, None), two=False))
+    except (shutil.Error, OSError) as e:
+        print("setup run failed: %s" % e.__class__.__name__)
+        return 1
+    table = compare_table(path, None)
+    _record_sides(table, [path])
+    print(format_table(table, two=False))
     return 0
 
 
@@ -275,5 +328,6 @@ def cli(args) -> int:
     finally:
         for s in staged_all:
             shutil.rmtree(s, ignore_errors=True)
+    _record_sides(table, files)
     print(format_table(table, two=len(sides) > 1))
     return 0

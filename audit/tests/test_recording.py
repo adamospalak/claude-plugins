@@ -89,6 +89,22 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(recording.record_rows([first, later], self.repo, False), 1)
         self.assertEqual(len(self.mine()), 2)
 
+    def test_resumed_stretch_recorded(self):
+        from datetime import timezone as tz
+        from lib.reader import read_session
+        log = self.tmp / "s.jsonl"
+        def rec(ts, mid):
+            return json.dumps({"type": "assistant", "sessionId": "sR", "timestamp": ts,
+                               "cwd": str(self.repo), "version": "1",
+                               "message": {"id": mid, "model": "claude-opus-5-5", "content": [],
+                                           "usage": {"input_tokens": 1, "output_tokens": 1}}})
+        log.write_text(rec("2026-12-04T08:00:00Z", "m1") + "\n" + rec("2026-12-04T11:00:00Z", "m2") + "\n")
+        rows = read_session(log, datetime(2026, 12, 4, 20, tzinfo=tz.utc))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(recording.record_rows(rows, self.repo, False), 2)
+        self.assertEqual(recording.record_rows(rows, self.repo, False), 0)
+        self.assertEqual(len(self.mine()), 2)
+
     def test_other_project_goes_to_plugin_data_restricted(self):
         r = row(self.other, sid="s9")
         self.assertEqual(recording.record_rows([r], self.repo, True), 1)
@@ -166,6 +182,36 @@ class RecordingTest(unittest.TestCase):
         for name in ("records.py", "config.py"):
             self.assertEqual((PLUGIN / "vendor" / "orch" / name).read_bytes(),
                              (src / name).read_bytes(), name)
+
+
+class RecordCompareSideTest(unittest.TestCase):
+    setUp = RecordingTest.setUp
+    _restore = RecordingTest._restore
+    mine = RecordingTest.mine
+
+    def side(self, **kw):
+        base = dict(side="a", cases=2, runs=4, passes=3, pass_rate=0.75, pass_k=0, tokens_per_pass=120.0,
+                    seconds_per_pass=3.5, harness_cost_usd=0.04, judge_not_calibrated=True)
+        base.update(kw)
+        return base
+
+    def test_compare_side_in_repo(self):
+        recording.record_compare_side("a", "/x/a.json", self.side(), self.repo)
+        found = [r for r in self.mine() if r["body"]["measured"] == "compare-side"]
+        self.assertEqual(len(found), 1)
+        b = found[0]["body"]
+        self.assertEqual((b["side"], b["cases"], b["runs"], b["passes"]), ("a", 2, 4, 3))
+        self.assertEqual(b["results_path"], "/x/a.json")
+        self.assertTrue(b["judge_not_calibrated"])
+
+    def test_compare_side_outside_git_restricted(self):
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        recording.record_compare_side("b", "/x/b.json", self.side(side="b"), plain)
+        dest = self.data / hashlib.sha256(str(plain).encode()).hexdigest()[:16]
+        found = records.read_records(recording.RTYPE, str(plain), root=dest)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["sensitivity"], "restricted")
 
 
 if __name__ == "__main__":

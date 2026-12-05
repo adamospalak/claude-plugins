@@ -45,6 +45,9 @@ class Base(unittest.TestCase):
         t = mock.patch.object(tempfile, "tempdir", str(self.stage_tmp))
         t.start()
         self.addCleanup(t.stop)
+        old = os.getcwd()
+        os.chdir(str(self.tmp))
+        self.addCleanup(os.chdir, old)
 
     def plugin(self, name, interrupt=False) -> Path:
         d = self.tmp / name
@@ -106,14 +109,14 @@ class CompareTests(Base):
         self.assertEqual(list(self.stage_tmp.iterdir()), [])
         self.assertTrue(any((self.tmp / "work" / "results").rglob("*.json")))
 
-    def test_sample_cases_results_go_to_plugin_data(self):
+    def test_sample_cases_outside_git_results_beside_folder(self):
         a = self.plugin("pa")
         (a / "evals" / "greet" / "graders").mkdir(parents=True)
         (a / "evals" / "greet" / "prompt.md").write_text("Greet me.\n")
         code, _ = self.run_cli(self.args(a))
         self.assertEqual(code, 0)
-        self.assertTrue(any((self.tmp / "data" / "compare").rglob("*.json")))
-        self.assertFalse((a / "evals" / "results").exists())
+        self.assertTrue(any((a / "results").rglob("*.json")))
+        self.assertFalse((self.tmp / "data" / "compare").exists())
 
     def test_pass_k(self):
         a, b = self.plugin("pa"), self.plugin("pb")
@@ -232,6 +235,113 @@ class CompareTests(Base):
             self.assertFalse(any((p / ".git").exists() for p in [s, *s.parents]))
         finally:
             shutil.rmtree(s)
+
+
+def init_repo(path: Path) -> Path:
+    import subprocess
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "-C", str(path), "init", "-q"], check=True, capture_output=True)
+    return path.resolve()
+
+
+class FixTests(Base):
+    def test_staged_cases_match_plan(self):
+        a = self.plugin("pa")
+        for n in ("own1", "own2"):
+            (a / "evals" / n).mkdir(parents=True)
+            (a / "evals" / n / "prompt.md").write_text("x\n")
+        cases = self.cases({"greet": None})
+        plan = compare.plan_runs([a], cases, 1)
+        staged = compare.stage(a, cases)
+        try:
+            self.assertEqual([c.name for c in compare.case_dirs(staged / "evals")], ["greet"])
+            self.assertEqual(len(compare.case_dirs(staged / "evals")) * 1, plan["total_runs"])
+        finally:
+            shutil.rmtree(staged)
+        self.assertTrue((a / "evals" / "own1" / "prompt.md").exists())
+
+    def test_staged_own_evals_kept_without_cases_flag(self):
+        a = self.plugin("pa")
+        (a / "evals" / "own1").mkdir(parents=True)
+        (a / "evals" / "own1" / "prompt.md").write_text("x\n")
+        staged = compare.stage(a, a / "evals")
+        try:
+            self.assertEqual([c.name for c in compare.case_dirs(staged / "evals")], ["own1"])
+        finally:
+            shutil.rmtree(staged)
+
+    def records(self, repo):
+        from lib import recording
+        sys.path.insert(0, str(REPO / "audit" / "vendor"))
+        from orch import records
+        return records.read_records(recording.RTYPE, str(repo))
+
+    def test_writes_one_record_per_side(self):
+        repo = init_repo(self.tmp / "repo")
+        os.chdir(str(repo))
+        a, b = self.plugin("pa"), self.plugin("pb")
+        cases = self.cases({"greet": {"with": [True, False]}})
+        code, _ = self.run_cli(self.args(a, b, cases, runs=2))
+        self.assertEqual(code, 0)
+        recs = [r for r in self.records(repo) if r["body"].get("measured") == "compare-side"]
+        self.assertEqual(sorted(r["body"]["side"] for r in recs), ["a", "b"])
+        body = recs[0]["body"]
+        self.assertEqual(body["cases"], 1)
+        self.assertEqual(body["runs"], 2)
+        for k in ("passes", "pass_rate", "pass_k", "tokens_per_pass", "seconds_per_pass",
+                  "harness_cost_usd", "judge_not_calibrated", "results_path"):
+            self.assertIn(k, body)
+        self.assertTrue(body["results_path"].endswith(".json"))
+
+    def test_no_record_when_go_declined(self):
+        repo = init_repo(self.tmp / "repo")
+        os.chdir(str(repo))
+        a, b = self.plugin("pa"), self.plugin("pb")
+        cases = self.cases({"greet": None})
+        code, _ = self.run_cli(self.args(a, b, cases, runs=1, yes=False), stdin="n\n")
+        self.assertEqual(code, 1)
+        self.assertFalse((repo / ".records").exists())
+        self.assertFalse((self.tmp / "data").exists())
+
+    def test_record_outside_git_goes_to_plugin_data_restricted(self):
+        a = self.plugin("pa")
+        cases = self.cases({"greet": None})
+        code, _ = self.run_cli(self.args(a, cases=cases, runs=1))
+        self.assertEqual(code, 0)
+        found = list((self.tmp / "data").glob("*/audit_result/*.json"))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(json.loads(found[0].read_text())["sensitivity"], "restricted")
+
+    def test_results_never_inside_a_git_repo(self):
+        import hashlib
+        repo = init_repo(self.tmp / "gitrepo")
+        for name in ("cases", "evals"):
+            cd = repo / name
+            cd.mkdir()
+            got = compare.results_root(cd)
+            digest = hashlib.sha256(str(cd.resolve()).encode()).hexdigest()[:12]
+            self.assertEqual(got, self.tmp / "data" / "compare" / digest)
+        free = self.tmp / "free" / "evals"
+        free.mkdir(parents=True)
+        self.assertEqual(compare.results_root(free), free.parent / "results")
+        odd = self.tmp / "free" / "stuff"
+        odd.mkdir()
+        self.assertEqual(compare.results_root(odd), odd.parent / "results")
+
+    def test_setup_oserror_prints_one_line(self):
+        from lib import setup_runner
+        arm = self.tmp / "arm.json"
+        (self.tmp / "setup").mkdir()
+        arm.write_text(json.dumps({"name": "m", "folder": str(self.tmp / "setup"),
+                                   "run_root": str(self.tmp / "runs"), "config": "own", "env": {}}))
+        cases = self.cases({"greet": None})
+        plug = self.plugin("pa")
+        for exc in (shutil.Error("boom"), OSError("disk")):
+            with mock.patch.object(setup_runner, "run_setup", side_effect=exc):
+                code, out = self.run_cli(self.args(plug, cases=cases, setup=str(arm)))
+            self.assertEqual(code, 1)
+            self.assertEqual(len(out.strip().splitlines()[-1:]), 1)
+            self.assertNotIn("Traceback", out)
 
 
 if __name__ == "__main__":

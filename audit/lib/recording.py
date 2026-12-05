@@ -115,3 +115,30 @@ def record_rows(rows, cwd: Path, all_projects: bool) -> int:
         seen[dest_id].add(key)
         written += 1
     return written
+
+
+def record_compare_side(side_label: str, results_path, table_side: dict, cwd: Path) -> dict:
+    """Write one audit-result record for one finished compare side. Numbers and ids only.
+    In a git repo it goes to that repo's .records; elsewhere to the plugin data folder, restricted."""
+    cwd = Path(cwd)
+    body = {
+        "measured": "compare-side",
+        "side": side_label,
+        "cases": table_side.get("cases"),
+        "runs": table_side.get("runs"),
+        "passes": table_side.get("passes"),
+        "pass_rate": table_side.get("pass_rate"),
+        "pass_k": table_side.get("pass_k"),
+        "tokens_per_pass": table_side.get("tokens_per_pass"),
+        "seconds_per_pass": table_side.get("seconds_per_pass"),
+        "harness_cost_usd": table_side.get("harness_cost_usd"),
+        "judge_not_calibrated": bool(table_side.get("judge_not_calibrated")),
+        "results_path": str(results_path),
+        "basis": dict(BASIS),
+    }
+    root = scope.main_root(cwd)
+    if root is not None:
+        return records.write_record(RTYPE, body, cwd=str(root), producer=PRODUCER)
+    dest = config.plugin_data_dir() / hashlib.sha256(str(cwd.resolve()).encode()).hexdigest()[:16]
+    return records.write_record(RTYPE, body, cwd=str(dest), producer=PRODUCER,
+                                sensitivity="restricted", root=dest)
