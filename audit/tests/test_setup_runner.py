@@ -60,6 +60,19 @@ class SetupRunnerTest(unittest.TestCase):
         self.assertEqual(c["stdin"], "")
         self.assertTrue(str(Path(c["cwd"]).resolve()).startswith(str(self.run_root.resolve())))
 
+    def test_arm_args_before_prompt(self):
+        self.arm["args"] = ["--permission-mode", "auto", "--max-budget-usd", "3"]
+        self.run_it(self.case())
+        argv = self.calls()[0]["argv"]
+        self.assertEqual(argv[5:9], ["--permission-mode", "auto", "--max-budget-usd", "3"])
+        self.assertEqual(argv[-1], "Greet me.")
+
+    def test_arm_args_must_be_text_list(self):
+        p = self.tmp / "bad-arm.json"
+        p.write_text(json.dumps(dict(self.arm, args="--x")))
+        with self.assertRaises(ValueError):
+            setup_runner.load_arm(p)
+
     def test_config_path_sets_config_dir(self):
         self.arm["config"] = str(self.tmp / "cfg")
         self.run_it(self.case())

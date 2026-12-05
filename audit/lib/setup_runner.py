@@ -38,8 +38,11 @@ def load_arm(path) -> dict:
     env = arm.get("env", {})
     if not isinstance(env, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in env.items()):
         raise ValueError("arm env must map text to text")
+    args = arm.get("args", [])
+    if not isinstance(args, list) or any(not isinstance(a, str) for a in args):
+        raise ValueError("arm args must be a list of text")
     return {"name": arm["name"], "folder": arm["folder"], "run_root": arm["run_root"],
-            "config": arm["config"], "env": dict(env)}
+            "config": arm["config"], "env": dict(env), "args": list(args)}
 
 
 def _front(path: Path):
@@ -155,8 +158,9 @@ def _one_run(arm, case, claude, base_env) -> dict:
     copy = Path(tempfile.mkdtemp(dir=str(run_root)))
     try:
         shutil.copytree(arm["folder"], str(copy), dirs_exist_ok=True, symlinks=True)
+        # arm args (for example --permission-mode, --max-budget-usd, --plugin-dir) go before the prompt
         cmd = [claude, "-p", "--output-format", "json", "--max-turns",
-               str(_int(meta.get("max_turns"), DEFAULT_TURNS)), prompt]
+               str(_int(meta.get("max_turns"), DEFAULT_TURNS))] + list(arm.get("args", [])) + [prompt]
         data, err = _claude_p(cmd, str(copy), env, _int(meta.get("timeoutSeconds"), DEFAULT_TIMEOUT))
         data = data or {}
         if err is None and data.get("is_error"):
