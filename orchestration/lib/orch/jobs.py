@@ -54,6 +54,8 @@ from datetime import date
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from orch import config
+
 INTAKE_SECTIONS = ["Size", "His words", "Intent", "Approaches", "His answers"]
 COVERED = [("His words", "intake.md"), ("Goal and done", "plan.md"),
            ("Decisions", "plan.md"), ("Run rules", "plan.md")]
@@ -69,6 +71,7 @@ def new_job(cwd: str, slug: str, words: str) -> Path:
     """Create docs/jobs/<date>-<slug>/intake.md with his words byte for byte."""
     job = _jobs_dir(cwd) / ("%s-%s" % (date.today().isoformat(), slug))
     job.mkdir(parents=True, exist_ok=False)
+    config.load(cwd, write=True)
     text = ("# Intake\n\n## Size\n\nTBD\n\n" + _WORDS_START + words + _WORDS_END
             + "\nTBD\n\n## Approaches\n\nTBD\n\n## His answers\n\nTBD\n")
     with open(str(job / "intake.md"), "w", encoding="utf-8", newline="") as fh:

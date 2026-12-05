@@ -5,6 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -171,6 +172,38 @@ class RecordsTest(unittest.TestCase):
             self.assertEqual(records.flush(repo), 0)
         self.assertTrue(os.path.exists(
             os.path.join(repo, ".records", "outbox", rec["id"] + ".json")))
+
+    def test_producer_override(self):
+        repo = make_repo()
+        rec = records.write_record("audit_result", {}, cwd=repo, producer="audit/0.1")
+        self.assertEqual(rec["producer"], "audit/0.1")
+        rec2 = records.write_record("message", {}, cwd=repo)
+        self.assertTrue(rec2["producer"].startswith("orchestration/"))
+
+    def test_sensitivity_override_restricted_skips_outbox(self):
+        repo = make_repo()
+        rec = records.write_record("message", {}, cwd=repo, sensitivity="restricted")
+        self.assertEqual(rec["sensitivity"], "restricted")
+        self.assertFalse(os.path.exists(
+            os.path.join(repo, ".records", "outbox", rec["id"] + ".json")))
+        with self.assertRaises(ValueError):
+            records.write_record("message", {}, cwd=repo, sensitivity="secret")
+
+    def test_root_override_writes_there_not_repo(self):
+        repo = make_repo()
+        other = tempfile.mkdtemp()
+        rec = records.write_record("message", {"k": 1}, cwd=repo, root=Path(other))
+        self.assertTrue(os.path.exists(os.path.join(other, "message", rec["id"] + ".json")))
+        self.assertTrue(os.path.exists(os.path.join(other, "outbox", rec["id"] + ".json")))
+        self.assertFalse(os.path.exists(os.path.join(repo, ".records")))
+        self.assertFalse(os.path.exists(os.path.join(repo, ".claude")))
+        self.assertEqual(records.read_records("message", repo, root=Path(other)), [rec])
+        self.assertEqual(records.read_records("message", repo, root=Path(other) / "nope"), [])
+
+    def test_write_record_leaves_no_config_file(self):
+        repo = make_repo()
+        records.write_record("message", {}, cwd=repo)
+        self.assertFalse(os.path.exists(os.path.join(repo, ".claude", "orchestration.json")))
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ def _root(cwd: str) -> str:
     return records.repo_root(cwd) or cwd
 
 
-def load(cwd: str) -> Dict:
+def load(cwd: str, write: bool = False) -> Dict:
     cfg = {
         "gate_mode": "observe",
         "observe_since": None,
@@ -30,6 +30,8 @@ def load(cwd: str) -> Dict:
     cfg.update(stored)
     if not cfg.get("observe_since"):
         cfg["observe_since"] = datetime.date.today().isoformat()
+        if not write:
+            return cfg
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             merged = dict(stored)

@@ -16,6 +16,8 @@ from orch import config
 RECORD_TYPES = ("contract", "receipt", "verdict", "audit_result",
                 "health_finding", "session_status", "message", "approval")
 
+SENSITIVITIES = ("normal", "private", "restricted")
+
 _lock = threading.Lock()
 _last_ms = [0]
 _last_rand = [0]
@@ -111,31 +113,41 @@ def _plugin_version() -> str:
 
 def write_record(rtype: str, body: Dict, *, cwd: str,
                  session_id: Optional[str] = None, links: Sequence[str] = (),
-                 body_version: int = 1) -> Dict:
+                 body_version: int = 1, producer: Optional[str] = None,
+                 sensitivity: Optional[str] = None,
+                 root: Optional[Path] = None) -> Dict:
     if rtype not in RECORD_TYPES:
         raise ValueError("unknown record type: %s" % rtype)
-    cfg = config.load(cwd)
-    root = repo_root(cwd)
-    base = root or cwd
-    branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD") if root else None
-    commit = _git(cwd, "rev-parse", "HEAD") if root else None
+    if sensitivity is not None and sensitivity not in SENSITIVITIES:
+        raise ValueError("unknown sensitivity: %s" % sensitivity)
+    if sensitivity is not None:
+        level = sensitivity
+    elif root is not None:
+        level = "normal"
+    else:
+        level = config.load(cwd).get("sensitivity", "normal")
+    top = repo_root(cwd)
+    base = top or cwd
+    branch = _git(cwd, "rev-parse", "--abbrev-ref", "HEAD") if top else None
+    commit = _git(cwd, "rev-parse", "HEAD") if top else None
     rec = {
         "type": rtype,
         "header_version": 1,
         "body_version": body_version,
         "id": uuid7(),
         "time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
-        "producer": "orchestration/" + _plugin_version(),
+        "producer": producer or ("orchestration/" + _plugin_version()),
         "host": socket.gethostname(),
         "repo": os.path.basename(os.path.realpath(base)),
         "branch": branch,
         "commit": commit,
         "session_id": session_id,
-        "sensitivity": cfg.get("sensitivity", "normal"),
+        "sensitivity": level,
         "links": list(links),
         "body": body,
     }
-    rdir = records_dir(cwd)
+    rdir = Path(root) if root is not None else records_dir(cwd)
+    rdir.mkdir(parents=True, exist_ok=True)
     text = json.dumps(rec, indent=2, sort_keys=True) + "\n"
     tdir = rdir / rtype
     tdir.mkdir(parents=True, exist_ok=True)
@@ -152,8 +164,8 @@ def write_record(rtype: str, body: Dict, *, cwd: str,
     return rec
 
 
-def read_records(rtype: str, cwd: str) -> List[Dict]:
-    d = records_dir(cwd) / rtype
+def read_records(rtype: str, cwd: str, root: Optional[Path] = None) -> List[Dict]:
+    d = (Path(root) if root is not None else records_dir(cwd)) / rtype
     out = []
     if not d.is_dir():
         return out
@@ -167,7 +179,7 @@ def read_records(rtype: str, cwd: str) -> List[Dict]:
     return out
 
 
-def flush(cwd: str) -> int:
+def flush(cwd: str, root: Optional[Path] = None) -> int:
     try:
         cfg = config.load(cwd)
         if cfg.get("sensitivity") == "restricted" or not cfg.get("sink"):
@@ -176,7 +188,7 @@ def flush(cwd: str) -> int:
         argv = sinks.get(cfg["sink"])
         if not argv or not isinstance(argv, list):
             return 0
-        odir = records_dir(cwd) / "outbox"
+        odir = (Path(root) if root is not None else records_dir(cwd)) / "outbox"
         if not odir.is_dir():
             return 0
         sent_dir = odir / "sent"

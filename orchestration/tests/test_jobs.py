@@ -117,6 +117,13 @@ class JobsTest(unittest.TestCase):
         (job / "plan.md").write_text(p, encoding="utf-8")
         self.assertEqual(jobs.covered_hash(job), h)
 
+    def test_new_job_writes_observe_since(self):
+        cfg_path = Path(self.cwd) / ".claude" / "orchestration.json"
+        self.assertFalse(cfg_path.exists())
+        jobs.new_job(self.cwd, "demo", "words")
+        import json
+        self.assertTrue(json.loads(cfg_path.read_text())["observe_since"])
+
 
 if __name__ == "__main__":
     unittest.main()
