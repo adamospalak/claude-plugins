@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -161,7 +162,9 @@ def _one_run(arm, case, claude, base_env) -> dict:
         # arm args (for example --permission-mode, --max-budget-usd, --plugin-dir) go before the prompt
         cmd = [claude, "-p", "--output-format", "json", "--max-turns",
                str(_int(meta.get("max_turns"), DEFAULT_TURNS))] + list(arm.get("args", [])) + [prompt]
+        t0 = time.monotonic()
         data, err = _claude_p(cmd, str(copy), env, _int(meta.get("timeoutSeconds"), DEFAULT_TIMEOUT))
+        wall = time.monotonic() - t0
         data = data or {}
         if err is None and data.get("is_error"):
             err = "claude reported an error"
@@ -179,7 +182,10 @@ def _one_run(arm, case, claude, base_env) -> dict:
         dur = data.get("duration_ms")
         return {"score": 1 if passed else 0, "passed": passed, "turns": data.get("num_turns"),
                 "costUsd": data.get("total_cost_usd"), "judgeCostUsd": judge_cost,
-                "durationSeconds": None if not isinstance(dur, (int, float)) else dur / 1000.0,
+                # our own clock: claude -p's duration_ms covers only the last stretch when the run used
+                # background tasks; the harness figure is kept beside it
+                "durationSeconds": round(wall, 3),
+                "harnessDurationSeconds": None if not isinstance(dur, (int, float)) else dur / 1000.0,
                 "tokens": _tokens(data.get("usage")), "sessionId": data.get("session_id"),
                 "error": err, "graders": graded}
     finally:

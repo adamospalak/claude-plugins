@@ -141,7 +141,10 @@ class SetupRunnerTest(unittest.TestCase):
         self.assertEqual(path.parent, self.tmp / "out")
         res = json.loads(path.read_text())
         run = res["cases"][0]["arms"]["with"][0]
-        self.assertEqual((run["costUsd"], run["durationSeconds"], run["turns"]), (0.002, 1.5, 3))
+        # duration is the runner's own clock; claude -p's duration_ms is kept as harnessDurationSeconds
+        self.assertEqual((run["costUsd"], run["harnessDurationSeconds"], run["turns"]), (0.002, 1.5, 3))
+        self.assertGreater(run["durationSeconds"], 0)
+        self.assertLess(run["durationSeconds"], 60)
         self.assertEqual(run["tokens"], 135)
         table = compare.compare_table(path, None)
         self.assertEqual(table["cases"]["a"]["a"]["passes"], 2)
