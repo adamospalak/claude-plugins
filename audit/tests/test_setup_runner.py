@@ -49,6 +49,70 @@ class SetupRunnerTest(unittest.TestCase):
     def run_it(self, cases, runs=1, arm=None):
         return setup_runner.run_setup(arm or self.arm, cases, runs, claude=STUB, dest=self.tmp / "out")
 
+    def git_folder(self):
+        import subprocess
+        for args in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base"]):
+            subprocess.run(["git", "-C", str(self.folder)] + args, check=True, capture_output=True)
+
+    def one(self, cases, env=None, runs=1):
+        with mock.patch.dict(os.environ, env or {}):
+            return json.loads(self.run_it(cases, runs=runs).read_text())
+
+    def test_diff_saved_with_commits_and_untracked(self):
+        self.git_folder()
+        cases = self.case(graders={"c": "type: command\nrun: echo graderfile > added_by_grader.txt\n"})
+        res = self.one(cases, {"FAKE_P_COMMIT": "from_commit.txt", "FAKE_P_WRITE": "untracked.txt"})
+        run = res["cases"][0]["arms"]["with"][0]
+        self.assertEqual(run["artifacts"], "runs/greet/1")
+        self.assertEqual(len(run["startCommit"]), 40)
+        patch = (self.tmp / "out" / "runs" / "greet" / "1" / "diff.patch").read_text()
+        self.assertIn("from_commit.txt", patch)
+        self.assertIn("untracked.txt", patch)
+        self.assertNotIn("added_by_grader.txt", patch)
+
+    def test_suite_and_baseline_saved(self):
+        cases = self.case(front="suite: echo out; echo err 1>&2; exit 3\n")
+        res = self.one(cases, runs=2)
+        out = self.tmp / "out"
+        self.assertEqual((out / "baseline" / "greet" / "suite.txt").read_text().splitlines()[0], "exit 3")
+        txt = (out / "runs" / "greet" / "2" / "suite.txt").read_text()
+        self.assertEqual(txt.splitlines()[0], "exit 3")
+        self.assertIn("out", txt)
+        self.assertIn("err", txt)
+        runs = res["cases"][0]["arms"]["with"]
+        self.assertEqual([r["suiteExit"] for r in runs], [3, 3])
+        self.assertEqual(res["arm"], "mine")
+        self.assertEqual(res["args"], [])
+        cases2 = self.case("slow", front="suiteTimeoutSeconds: 1\nsuite: sleep 5\n", cases=self.tmp / "c2")
+        res2 = self.one(cases2)
+        self.assertEqual((out / "runs" / "slow" / "1" / "suite.txt").read_text().splitlines()[0], "timeout")
+        self.assertIsNone(res2["cases"][0]["arms"]["with"][0]["suiteExit"])
+
+    def test_command_grader_output_saved(self):
+        cases = self.case(graders={"c": "type: command\nrun: echo hello; exit 2\n"})
+        self.one(cases)
+        lines = (self.tmp / "out" / "runs" / "greet" / "1" / "grader-c.txt").read_text().splitlines()
+        self.assertEqual(lines[0], "2")
+        self.assertIn("hello", lines)
+
+    def test_log_cost_from_session_log(self):
+        cfg = self.tmp / "cfg"
+        self.arm["config"] = str(cfg)
+        res = self.one(self.case(), {"FAKE_P_SESSION_DIR": str(cfg)})
+        run = res["cases"][0]["arms"]["with"][0]
+        self.assertEqual(run["logTokens"], 1100)
+        self.assertAlmostEqual(run["logCostUsd"], (1000 * 4.0 + 100 * 20.0) / 1e6)
+        self.arm["config"] = str(self.tmp / "empty")
+        self.assertIsNone(self.one(self.case(cases=self.tmp / "c3"))["cases"][0]["arms"]["with"][0]["logCostUsd"])
+
+    def test_no_git_copy_still_runs(self):
+        res = self.one(self.case(front="suite: true\n"))
+        run = res["cases"][0]["arms"]["with"][0]
+        self.assertIsNone(run["startCommit"])
+        self.assertTrue(run["passed"])
+        self.assertFalse((self.tmp / "out" / "runs" / "greet" / "1" / "diff.patch").exists())
+        self.assertEqual(run["suiteExit"], 0)
+
     def test_arm_env_applied(self):
         cases = self.case()
         self.run_it(cases)
