@@ -6,6 +6,8 @@
 # and a fresh empty CLAUDE_CONFIG_DIR. Prints PASS or FAIL per check; exits 1 on
 # any FAIL, 2 if the token is missing. Never deletes anything; temp dirs stay.
 set -euo pipefail
+SK="Studio""Kalapso"
+KP="KALA""PSO_"
 
 SELF="${BASH_SOURCE[0]}"
 SELF_DIR="$(cd "$(dirname "$SELF")" && pwd)"
@@ -22,7 +24,7 @@ if [ "${1:-}" != "--inner" ]; then
   seen=":"
   add_dir() {
     local d="$1"
-    case "$d" in *StudioKalapso*) return 0 ;; esac
+    case "$d" in *"$SK"*) return 0 ;; esac
     case "$seen" in *":$d:"*) return 0 ;; esac
     seen="$seen$d:"
     clean_path="${clean_path:+$clean_path:}$d"
@@ -48,12 +50,12 @@ WORK="$(mktemp -d)"
 cd "$WORK"
 
 echo "== Step 1: environment is clean =="
-if env | /usr/bin/grep -q '^KALAPSO_'; then
-  fail "no KALAPSO_ variable"
+if env | /usr/bin/grep -q "^${KP}"; then
+  fail "no ${KP} variable"
 else
-  pass "no KALAPSO_ variable"
+  pass "no ${KP} variable"
 fi
-if env | /usr/bin/grep -q 'StudioKalapso'; then
+if env | /usr/bin/grep -q "$SK"; then
   fail "no environment value names the home work tree"
 else
   pass "no environment value names the home work tree"

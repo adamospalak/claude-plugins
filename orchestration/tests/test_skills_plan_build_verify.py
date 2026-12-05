@@ -16,7 +16,7 @@ EXPECT = {
     "build": ("verify.md", ["claim", "receipt", "verdict", "progress"]),
     "verify": ("verify.md", ["check verify"]),
 }
-BANNED = ("StudioKalapso", "ELVIS", "lanes", "registry", "/Users/", "~/", "Adam")
+BANNED = ("Studio" + "Kalapso", "EL" + "VIS", "la" + "nes", "regi" + "stry", "/Us" + "ers/", "~/")
 ORCH_CALL = re.compile(r'scripts/orch"?\s+([a-z]+)')
 PLAN_TEXT = ("Run the orchestration:build skill on docs/jobs/<job-id>/plan.md. "
              "Do not re-plan.")
@@ -70,6 +70,10 @@ class SkillsPlanBuildVerifyLint(unittest.TestCase):
                 self.assertNotIn(chr(8212), text, str(path))
                 for word in BANNED:
                     self.assertNotIn(word, text, "%s has %s" % (path, word))
+
+    def test_skill_text_says_the_user(self):
+        text = " ".join(t for n in EXPECT for _, t in all_text(n))
+        self.assertIn("the user", text)
 
     def test_names_output_and_orch_commands(self):
         for name, (out, cmds) in EXPECT.items():

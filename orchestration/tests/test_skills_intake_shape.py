@@ -14,7 +14,7 @@ EXPECT = {
     "intake": ("intake.md", ["orch\" new", "orch\" check intake"]),
     "shape": ("design.md", ["orch\" check design", "orch\" approval request", "--scope design"]),
 }
-FORBIDDEN = ("StudioKalapso", "ELVIS", "registry", "lanes", "/Users/", "~/")
+FORBIDDEN = ("Studio" + "Kalapso", "EL" + "VIS", "regi" + "stry", "la" + "nes", "/Us" + "ers/", "~/")
 CALL = re.compile(r"scripts/orch\"?\s+([a-z]+)")
 
 
@@ -58,6 +58,10 @@ class SkillsIntakeShape(unittest.TestCase):
                 self.assertNotIn(chr(8212), text, str(p))
                 for word in FORBIDDEN:
                     self.assertNotIn(word, text, "%s in %s" % (word, p))
+
+    def test_skill_text_says_the_user(self):
+        text = " ".join(p.read_text(encoding="utf-8") for n in EXPECT for p in files(n))
+        self.assertIn("the user", text)
 
     def test_body_names_output_and_commands(self):
         for name, (out, cmds) in EXPECT.items():

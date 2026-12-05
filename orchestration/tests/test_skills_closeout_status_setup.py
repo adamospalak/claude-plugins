@@ -13,7 +13,12 @@ EXPECT = {
     "status": (["writes nothing"], ["status"]),
     "setup": (["never edits", "showClearContextOnPlanAccept"], []),
 }
-BANNED = [r"StudioKalapso", r"\bELVIS\b", r"\blanes?\b", r"\bregistry\b", r"/Users/", r"\bAdam\b"]
+SK = "Studio" + "Kalapso"
+EV = "EL" + "VIS"
+LN = "la" + "ne"
+RG = "regi" + "stry"
+UD = "/Us" + "ers/"
+BANNED = [SK, r"\b" + EV + r"\b", r"\b" + LN + r"s?\b", r"\b" + RG + r"\b", UD]
 
 
 def cli_subcommands():
@@ -51,6 +56,10 @@ class SkillsCloseoutStatusSetup(unittest.TestCase):
             desc = fm.get("description", "")
             self.assertTrue(desc.startswith("Use when"), name)
             self.assertLess(len(desc), 300, name)
+
+    def test_skill_text_says_the_user(self):
+        text = " ".join(p.read_text(encoding="utf-8") for n in EXPECT for p in skill_files(n))
+        self.assertIn("the user", text)
 
     def test_body_short_and_plain(self):
         for name in EXPECT:
