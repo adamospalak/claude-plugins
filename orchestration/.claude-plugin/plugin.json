@@ -4,5 +4,12 @@
   "description": "Plan, build and verify jobs with records, approvals and hooks.",
   "license": "MIT",
   "author": {"name": "Plugin author"},
+  "userConfig": {
+    "sinks": {
+      "type": "string",
+      "title": "Record sinks",
+      "description": "JSON object mapping a sink name to an argv list that reads one record on stdin, for example {\"mysink\": [\"python3\", \"send.py\"]}. A repo selects one by name with sink in .claude/orchestration.json."
+    }
+  },
   "engines": {"claude-code": ">=2.1.337"}
 }
