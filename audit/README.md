@@ -78,7 +78,7 @@ audit groups by task kind and outcome, estimates a launch before it starts, and 
 
 ## Accuracy
 
-Measured on one Mac: the logs read 7 percent under Claude Code's own cost total (ratio 1.07 over 321 sessions). Treat list-price dollars as a floor.
+Measured on one Mac: the logs read 8 percent under Claude Code's own cost total (ratio 1.08 over 322 sessions). Treat list-price dollars as a floor.
 
 Orchestration vs plain Claude Code: not yet measured.
 
