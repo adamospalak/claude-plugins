@@ -78,7 +78,7 @@ audit groups by task kind and outcome, estimates a launch before it starts, and 
 
 ## Accuracy
 
-Measured on one Mac: the logs read 8 percent under Claude Code's own cost total (ratio 1.08 over 322 sessions). Treat list-price dollars as a floor.
+Measured on one Mac: the logs read 8 percent under Claude Code's own cost total (ratio 1.08 over 322 sessions), because side calls are not in the logs. In a clean room, one short `claude -p` session read both ways matched exactly (ratio 1.00). Treat list-price dollars as a floor.
 
 Orchestration vs plain Claude Code: not yet measured.
 
@@ -88,7 +88,7 @@ Orchestration vs plain Claude Code: not yet measured.
 
 ## Sample cases
 
-The `evals/` folder holds two small cases that exercise this plugin: `usage-week` and `estimate-launch`. Each is graded by a regex on the reply and a check that the Skill tool was used. Run them with `audit compare <plugin path> --plain --runs 1`.
+The `evals/` folder holds two small cases: `usage-week` and `estimate-launch`. Each is graded by a regex on the reply and a check that the Skill tool was used. Run them with `audit compare <plugin path> --plain --runs 1`. They show the case format more than the plugin: inside `claude plugin eval`'s sandbox the skill is called, but its shell call to the plugin's script is outside the run's working folder and is blocked, so the reply check fails on both sides. For a real comparison, use your own cases on your own tasks (`--cases`), or `--setup` to run them in a folder you choose.
 
 ## Requirements
 

@@ -1,5 +1,6 @@
 ---
 type: regex
-pattern: (?i)(wall time|no estimate)
+pattern: (wall time|no estimate|too few runs)
+flags: i
 target: last_message
 ---

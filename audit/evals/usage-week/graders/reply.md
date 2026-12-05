@@ -1,5 +1,6 @@
 ---
 type: regex
-pattern: (?i)sessions
+pattern: (sessions|no sessions found)
+flags: i
 target: last_message
 ---
