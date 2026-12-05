@@ -80,7 +80,7 @@ audit groups by task kind and outcome, estimates a launch before it starts, and 
 
 Measured on one Mac: the logs read 8 percent under Claude Code's own cost total (ratio 1.08 over 322 sessions), because side calls are not in the logs. In a clean room, one short `claude -p` session read both ways matched exactly (ratio 1.00). Treat list-price dollars as a floor.
 
-Orchestration vs plain Claude Code: not yet measured.
+Orchestration vs plain Claude Code, measured once on 4 past tasks from one private repo, 2 runs each, graded by each task's original fix tests: orchestration passed 4 of 8, plain Claude Code 2 of 8, at list prices of $7.56 and $6.17 for the 8 runs. The sample is small and the grade rewards matching the original fix, so read it as a first signal, not a verdict.
 
 ## Costs
 
