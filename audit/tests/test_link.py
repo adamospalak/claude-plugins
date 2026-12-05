@@ -28,6 +28,24 @@ class LinkTest(unittest.TestCase):
         r = link_rows([row()], RECORDS)[0]
         self.assertEqual((r.outcome, r.verdict_id), ("accept", "vrd-2"))
 
+    def test_outcome_from_orchestration_verdict_key(self):
+        # orchestration's verdict body is {"receipt_id", "verdict", "why"}
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "receipt").mkdir()
+            (root / "verdict").mkdir()
+            head = {"header_version": 1, "body_version": 1, "producer": "x", "host": "h", "repo": "r",
+                    "branch": None, "commit": None, "sensitivity": "normal"}
+            rc = dict(head, type="receipt", id="r9", time="2026-01-01T10:00:00Z", session_id="s9",
+                      links=[], body={"kind": "review", "agent_id": "a9"})
+            vd = dict(head, type="verdict", id="v9", time="2026-01-01T11:00:00Z", session_id="s9",
+                      links=["r9"], body={"receipt_id": "r9", "verdict": "fix", "why": "w"})
+            (root / "receipt" / "r9.json").write_text(json.dumps(rc))
+            (root / "verdict" / "v9.json").write_text(json.dumps(vd))
+            r = link_rows([row(session="s9", agent="a9")], root)[0]
+        self.assertEqual((r.kind, r.outcome, r.verdict_id), ("review", "fix", "v9"))
+
     def test_main_row_matches_receipt_without_agent_id(self):
         r = link_rows([row(agent=None)], RECORDS)[0]
         self.assertEqual((r.kind, r.receipt_id, r.outcome), ("plan", "rcpt-2", None))
