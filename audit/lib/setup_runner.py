@@ -5,17 +5,19 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import compare
+from . import compare, prices, reader, report
 
 DEFAULT_TURNS = 30
 DEFAULT_TIMEOUT = 1800
 COMMAND_TIMEOUT = 300
+DEFAULT_SUITE_TIMEOUT = 1800
 _FLAGS = {"i": re.IGNORECASE, "m": re.MULTILINE, "s": re.DOTALL}
 
 
@@ -94,6 +96,95 @@ def _claude_p(cmd, cwd, env, timeout):
     return data, None
 
 
+def _shell(cmd: str, cwd, env, timeout):
+    """Run a shell command in its own process group; (exit code or None on timeout, stdout, stderr)."""
+    with open(os.devnull, "rb") as nul:
+        proc = subprocess.Popen(cmd, shell=True, cwd=str(cwd), env=env, stdin=nul, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            out, err = proc.communicate(timeout=timeout)
+            return proc.returncode, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
+        except subprocess.TimeoutExpired:
+            _kill(proc)
+            out, err = proc.communicate()
+            return None, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
+        except BaseException:
+            _kill(proc)
+            proc.wait()
+            raise
+
+
+def _kill(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        proc.kill()
+
+
+def _write_output(path: Path, code, out: str, err: str, word: str = "exit "):
+    """First line the exit code (`exit N` with word, bare N without) or `timeout`, then stdout and stderr."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = "timeout" if code is None else "%s%d" % (word, code)
+    path.write_text(head + "\n" + out + err, encoding="utf-8")
+
+
+def _suite(meta: dict, copy: Path, env: dict, outfile: Path):
+    """Run the case's suite command in the copy and save its output; the exit code, or None (no suite, timeout)."""
+    cmd = meta.get("suite")
+    if not cmd:
+        return None
+    code, out, err = _shell(cmd, copy, env, _int(meta.get("suiteTimeoutSeconds"), DEFAULT_SUITE_TIMEOUT))
+    _write_output(outfile, code, out, err)
+    return code
+
+
+def _git(copy: Path, args, env=None):
+    """Stdout of a git command in the copy, or None when it fails."""
+    try:
+        r = subprocess.run(["git", "-C", str(copy)] + args, env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _start_commit(copy: Path):
+    if not (copy / ".git").exists():
+        return None
+    out = _git(copy, ["rev-parse", "HEAD"])
+    return out.decode().strip() if out else None
+
+
+def _save_diff(copy: Path, start: str, outfile: Path):
+    """Every change since `start`, committed, staged, unstaged and untracked, through a throwaway index."""
+    tmp = tempfile.mkdtemp(dir=str(copy.parent))
+    try:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+        if _git(copy, ["read-tree", "HEAD"], env) is None or _git(copy, ["add", "-A"], env) is None:
+            return
+        diff = _git(copy, ["diff", "--cached", "--binary", start], env)
+        if diff is not None:
+            outfile.parent.mkdir(parents=True, exist_ok=True)
+            outfile.write_bytes(diff)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _log_cost(session_id, config_dir: Path):
+    """(list cost, tokens) of the run from its own session log, or (None, None)."""
+    if not session_id:
+        return None, None
+    found = sorted((config_dir / "projects").glob("*/%s.jsonl" % session_id))
+    if not found:
+        return None, None
+    try:
+        rows = reader.read_session(found[0], datetime.now(timezone.utc))
+    except Exception:
+        return None, None
+    return (sum(d for d in (report._dollars(r) for r in rows) if d is not None),
+            sum(r.total_tokens for r in rows))
+
+
 def _tokens(usage) -> int | None:
     if not isinstance(usage, dict):
         return None
@@ -106,7 +197,8 @@ def _tokens(usage) -> int | None:
         + (usage.get("cache_read_input_tokens") or 0) + write
 
 
-def _grade_one(gpath: Path, meta: dict, body: str, text: str, copy: Path, env: dict, claude: str) -> dict:
+def _grade_one(gpath: Path, meta: dict, body: str, text: str, copy: Path, env: dict, claude: str,
+               adir: Path | None = None) -> dict:
     gtype = meta.get("type", "regex")
     out = {"name": gpath.stem, "type": gtype, "weight": 1, "passed": False, "skipped": False}
     if gtype == "regex":
@@ -129,12 +221,13 @@ def _grade_one(gpath: Path, meta: dict, body: str, text: str, copy: Path, env: d
         out.update(passed=bool(meta.get("path")) and inside and target.exists(),
                    explanation="file present" if target.exists() else "file absent")
     elif gtype == "command":
-        try:
-            r = subprocess.run(meta.get("run", "false"), shell=True, cwd=str(copy), env=env, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=COMMAND_TIMEOUT)
-            out.update(passed=r.returncode == 0, explanation="exit %d" % r.returncode)
-        except subprocess.TimeoutExpired:
+        code, gout, gerr = _shell(meta.get("run", "false"), copy, env, COMMAND_TIMEOUT)
+        if adir is not None:
+            _write_output(adir / ("grader-%s.txt" % gpath.stem), code, gout, gerr, word="")
+        if code is None:
             out["explanation"] = "command timed out"
+        else:
+            out.update(passed=code == 0, explanation="exit %d" % code)
     elif gtype == "llm":
         prompt = ("Grade the answer against the criteria. Reply PASS or FAIL as the first word.\n\n"
                   "Criteria:\n%s\n\nAnswer:\n%s" % (body, text))
@@ -148,7 +241,7 @@ def _grade_one(gpath: Path, meta: dict, body: str, text: str, copy: Path, env: d
     return out
 
 
-def _one_run(arm, case, claude, base_env) -> dict:
+def _one_run(arm, case, claude, base_env, dest: Path | None = None, n: int = 1) -> dict:
     meta, prompt = _front(case / "prompt.md")
     env = dict(base_env)
     env.update(arm["env"])
@@ -162,6 +255,7 @@ def _one_run(arm, case, claude, base_env) -> dict:
         # arm args (for example --permission-mode, --max-budget-usd, --plugin-dir) go before the prompt
         cmd = [claude, "-p", "--output-format", "json", "--max-turns",
                str(_int(meta.get("max_turns"), DEFAULT_TURNS))] + list(arm.get("args", [])) + [prompt]
+        start = _start_commit(copy)
         t0 = time.monotonic()
         data, err = _claude_p(cmd, str(copy), env, _int(meta.get("timeoutSeconds"), DEFAULT_TIMEOUT))
         wall = time.monotonic() - t0
@@ -169,11 +263,21 @@ def _one_run(arm, case, claude, base_env) -> dict:
         if err is None and data.get("is_error"):
             err = "claude reported an error"
         text = str(data.get("result", "")) if err is None else ""
+        rel = "runs/%s/%d" % (case.name, n)
+        adir = (dest / rel) if dest is not None else None
+        suite_exit = None
+        if adir is not None:
+            if start:
+                _save_diff(copy, start, adir / "diff.patch")
+            suite_exit = _suite(meta, copy, env, adir / "suite.txt")
+        cfg = Path(arm["config"]) if arm["config"] != "own" else \
+            Path(env.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
+        log_usd, log_tok = _log_cost(data.get("session_id"), cfg)
         graded, judge_cost = [], 0.0
         gdir = case / "graders"
         for g in sorted(gdir.glob("*.md")) if gdir.is_dir() else []:
             gmeta, gbody = _front(g)
-            r = _grade_one(g, gmeta, gbody, text, copy, env, claude) if err is None else \
+            r = _grade_one(g, gmeta, gbody, text, copy, env, claude, adir) if err is None else \
                 {"name": g.stem, "type": gmeta.get("type", "regex"), "weight": 1, "passed": False,
                  "skipped": False, "explanation": "run failed"}
             judge_cost += r.pop("judgeCostUsd", 0) or 0
@@ -187,7 +291,8 @@ def _one_run(arm, case, claude, base_env) -> dict:
                 "durationSeconds": round(wall, 3),
                 "harnessDurationSeconds": None if not isinstance(dur, (int, float)) else dur / 1000.0,
                 "tokens": _tokens(data.get("usage")), "sessionId": data.get("session_id"),
-                "error": err, "graders": graded}
+                "error": err, "graders": graded, "artifacts": None if adir is None else rel,
+                "startCommit": start, "suiteExit": suite_exit, "logCostUsd": log_usd, "logTokens": log_tok}
     finally:
         shutil.rmtree(str(copy), ignore_errors=True)
 
@@ -198,13 +303,33 @@ def _grader_types(case: Path) -> list:
             for g in (sorted(gdir.glob("*.md")) if gdir.is_dir() else [])]
 
 
-def _save(dest: Path, cases: list, partial: bool) -> Path:
+def _baseline(arm, case: Path, dest: Path):
+    """When the case has a suite, run it once on a fresh copy of the untouched arm folder."""
+    meta = _front(case / "prompt.md")[0]
+    if not meta.get("suite"):
+        return
+    env = dict(os.environ)
+    env.update(arm["env"])
+    if arm["config"] != "own":
+        env["CLAUDE_CONFIG_DIR"] = arm["config"]
+    run_root = Path(arm["run_root"])
+    run_root.mkdir(parents=True, exist_ok=True)
+    copy = Path(tempfile.mkdtemp(dir=str(run_root)))
+    try:
+        shutil.copytree(arm["folder"], str(copy), dirs_exist_ok=True, symlinks=True)
+        _suite(meta, copy, env, dest / "baseline" / case.name / "suite.txt")
+    finally:
+        shutil.rmtree(str(copy), ignore_errors=True)
+
+
+def _save(dest: Path, cases: list, partial: bool, arm: dict | None = None) -> Path:
     cost = sum((r.get("costUsd") or 0) + (r.get("judgeCostUsd") or 0)
                for c in cases for r in c["arms"]["with"])
     secs = sum(r.get("durationSeconds") or 0 for c in cases for r in c["arms"]["with"])
     final = dest / "setup.json"
     tmp = dest / ".setup.part"
-    tmp.write_text(json.dumps({"schemaVersion": 1, "costUsd": cost, "durationSeconds": secs,
+    tmp.write_text(json.dumps({"schemaVersion": 1, "arm": (arm or {}).get("name"), "args": list((arm or {}).get("args", [])),
+                               "costUsd": cost, "durationSeconds": secs,
                                "partial": partial, "cases": cases}, indent=1), encoding="utf-8")
     os.replace(str(tmp), str(final))
     return final
@@ -223,11 +348,12 @@ def run_setup(arm: dict, cases_dir, runs: int, claude=None, dest=None) -> Path:
         entry = {"name": case.name, "dir": case.name, "graders": _grader_types(case),
                  "runsPerCase": runs, "arms": {"with": []}}
         out.append(entry)
-        for _ in range(runs):
+        _baseline(arm, case, dest)
+        for n in range(1, runs + 1):
             try:
-                entry["arms"]["with"].append(_one_run(arm, case, claude, os.environ))
+                entry["arms"]["with"].append(_one_run(arm, case, claude, os.environ, dest, n))
             except KeyboardInterrupt:
-                _save(dest, out, True)
+                _save(dest, out, True, arm)
                 raise
-            _save(dest, out, True)
-    return _save(dest, out, False)
+            _save(dest, out, True, arm)
+    return _save(dest, out, False, arm)
