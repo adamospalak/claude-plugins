@@ -72,5 +72,5 @@ Reported, not gated. Health does not replace these; it covers what they leave ou
 
 - A question asked in plain text looks idle to Claude Code's session state. That is why `clean` names every quiet
   session before you pick, and why you can leave any out.
-- The pick guard stops mistakes, not a determined program running as you: one that writes the pick itself, or points
-  `AGENT_HEALTH_HOME` somewhere else, is not stopped.
+- The pick guard stops mistakes, not a determined program running as you: one that writes the pick itself, points
+  `AGENT_HEALTH_HOME` somewhere else, or claims another session's id is not stopped.
