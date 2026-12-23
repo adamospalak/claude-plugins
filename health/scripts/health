@@ -164,6 +164,8 @@ def cmd_clean(args, machine, cfg) -> int:
         sys.stderr.write("health clean: no valid pick: CLAUDE_CODE_SESSION_ID is unset; a headless run cannot clean\n")
         return 4
     r = _load_report(args.report)
+    unknown = picks.unknown_except(r, groups, args.except_keys)
+    if unknown: raise _Usage("--except matches no offer in the picked groups: %s" % ", ".join(unknown))  # guard: except typo
     if cfg is None:
         try:
             cfg = settings.load()
@@ -173,7 +175,7 @@ def cmd_clean(args, machine, cfg) -> int:
     if machine is None:
         machine = Sys(paths=cfg.get("paths"), claude_dir=cfg.get("claude_dir"))
     try:
-        picks.validate(session, r.id, groups, machine.now(), int(cfg.get("minutes_pick", picks.MINUTES)))
+        picks.validate(session, r.id, groups, machine.now())  # guard: lifetime is picks.MINUTES, never a setting
     except picks.NoPick as e:
         sys.stderr.write("health clean: no valid pick: %s\n" % e)
         return 4

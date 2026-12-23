@@ -55,7 +55,7 @@ def sample_report(rid=RID):
     ])
 
 
-def event(answers, questions, sid=SID, tool="AskUserQuestion", where="tool_input"):
+def event(answers, questions, sid=SID, tool="AskUserQuestion", where="tool_response"):
     ev = {"session_id": sid, "cwd": "/home/u/work", "hook_event_name": "PostToolUse", "tool_name": tool,
           "tool_input": {"questions": questions}, "tool_response": {"questions": questions}, "tool_use_id": "toolu_test_1"}
     ev[where]["answers"] = answers
@@ -118,7 +118,7 @@ class RecordTest(Home):
         self.assertEqual(got["report"], RID)
         self.assertEqual(sorted(got["groups"]), ["branches", "orphans", "sessions"])
 
-    def test_answers_read_from_tool_response_too(self):
+    def test_answers_read_from_tool_response(self):
         self.pick({"Which should I stop?": "Old servers (1)"}, where="tool_response")
         self.assertEqual(picks.load(SID)["groups"], ["orphans"])
 
@@ -254,6 +254,7 @@ class ValidateTest(unittest.TestCase):
         p = mock.patch.dict(os.environ, {"AGENT_HEALTH_HOME": self.tmp.name})
         p.start()
         self.addCleanup(p.stop)
+        report.save(sample_report())
 
     def test_pick_at_exactly_30_minutes_is_valid_and_future_pick_is_not(self):
         picks.write_pick(SID, RID, ["sessions"], NOW)

@@ -1,15 +1,19 @@
 """No pick, no cleanup.
 
 `ask` builds the AskUserQuestion input for a saved report and keeps it as `<home>/asks/<session id>.json`.
-The PostToolUse hook calls `record` with the answer; only an answer to exactly those questions, in the same session,
-writes `<home>/picks/<session id>.json` (report id, groups, time). `validate` is what `health clean` checks:
-a pick from this session, for this report, no older than 30 minutes, holding every group asked for.
+The PostToolUse hook calls `record` with the answer. The ask file is not trusted: only its report id is read. `record`
+rebuilds the questions from that saved report with the same code `ask` uses and writes
+`<home>/picks/<session id>.json` (report id, the report file's sha256, groups, time) only when the tool input holds
+exactly those questions. Answers come only from the tool response, never from the tool input the agent wrote.
+`validate` is what `health clean` checks: a pick from this session, for this report, whose file still has the hash
+it had when the answer came, no older than MINUTES (a constant, not a setting), holding every group asked for.
 The PreToolUse hook calls `names_picks` and refuses any Bash, Write or Edit call that names the picks folder.
 
 Labels never hold a comma: the answer joins several labels with comma space, so the answer is split on that.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -18,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
+from . import report as _report
 from . import settings
 from .model import GROUPS
 
@@ -26,7 +31,7 @@ QUESTIONS = (
     ("Which should I archive?", "Archive", ("worktrees", "branches", "logs")),
 )
 NONE = "None"
-MINUTES = 30
+MINUTES = 30  # a constant on purpose: a setting is a file the agent can write
 GUARDED_TOOLS = ("Bash", "Write", "Edit", "MultiEdit", "NotebookEdit")
 _ID = re.compile(r"^[A-Za-z0-9_.-]+$")
 _VERB = {"sessions": "Stop", "orphans": "Stop", "worktrees": "Archive", "branches": "Archive", "logs": "Archive"}
@@ -73,9 +78,20 @@ def _read_json(path: Path) -> Optional[dict]:
     return data if isinstance(data, dict) else None
 
 
-def ask(r, session: str, now: datetime) -> dict:
-    """The AskUserQuestion input for report `r`; saved for `session`. Raises NothingToAsk, ValueError."""
-    _check_id(session)
+def report_path(report_id: str) -> Path:
+    return _report._dir() / (_check_id(report_id) + ".json")
+
+
+def report_sha(report_id: str) -> Optional[str]:
+    """The sha256 of the saved report file, or None when it cannot be read."""
+    try:
+        return hashlib.sha256(report_path(report_id).read_bytes()).hexdigest()
+    except (OSError, ValueError):
+        return None
+
+
+def build(r):
+    """(questions, labels) for report `r`: what `ask` shows and what `record` checks the answer against."""
     counts = {}
     for f in r.findings:
         if f.kind == "offer" and f.check in GROUPS:
@@ -99,13 +115,16 @@ def ask(r, session: str, now: datetime) -> dict:
         labels[text] = by_label
     if not questions:
         raise NothingToAsk("the report offers nothing to clean up")
+    return questions, labels
+
+
+def ask(r, session: str, now: datetime) -> dict:
+    """The AskUserQuestion input for report `r`; saved for `session`. Raises NothingToAsk, ValueError."""
+    _check_id(session)
+    questions, labels = build(r)
     _write_json(asks_dir(), session, {"session": session, "report": r.id, "at": now.isoformat(),
                                       "questions": questions, "labels": labels})
     return {"questions": questions}
-
-
-def _shape(questions) -> list:
-    return [(q.get("question"), [o.get("label") for o in q.get("options", [])]) for q in questions]
 
 
 def record(event: dict, now: Optional[datetime] = None) -> Optional[Path]:
@@ -122,16 +141,23 @@ def record(event: dict, now: Optional[datetime] = None) -> Optional[Path]:
     asked = _read_json(asks_dir() / (session + ".json"))
     if not asked or asked.get("session") != session:
         return None
+    report_id = asked.get("report")  # the only thing read from the ask file
+    try:
+        raw = report_path(report_id).read_bytes()
+        r = _report._from_dict(json.loads(raw.decode("utf-8")))
+        questions, labels = build(r)
+    except (OSError, ValueError, KeyError, TypeError, NothingToAsk):
+        return None
+    if r.id != report_id:
+        return None
     ti = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
     tr = event.get("tool_response") if isinstance(event.get("tool_response"), dict) else {}
-    questions = ti.get("questions")
-    if not isinstance(questions, list) or _shape(questions) != _shape(asked.get("questions", [])):
-        return None
-    answers = ti.get("answers") if isinstance(ti.get("answers"), dict) else tr.get("answers")
+    if ti.get("questions") != questions: return None  # guard: exactly the questions ask builds from the report
+    answers = tr.get("answers")  # guard: only the tool response holds what the user chose
     if not isinstance(answers, dict):
         return None
     groups = []
-    for text, by_label in asked.get("labels", {}).items():
+    for text, by_label in labels.items():
         answer = answers.get(text)
         if not isinstance(answer, str):
             continue
@@ -142,14 +168,19 @@ def record(event: dict, now: Optional[datetime] = None) -> Optional[Path]:
             g = by_label.get(p)  # a typed answer that is not a label picks nothing
             if g and g not in groups:
                 groups.append(g)
-    return write_pick(session, asked.get("report"), groups, now or datetime.now(timezone.utc))
+    return write_pick(session, report_id, groups, now or datetime.now(timezone.utc),
+                      sha=hashlib.sha256(raw).hexdigest())
 
 
-def write_pick(session: str, report_id: str, groups: list, at: datetime) -> Path:
+def write_pick(session: str, report_id: str, groups: list, at: datetime, sha: Optional[str] = None) -> Path:
+    """`sha` is the report file's sha256 when the answer came; by default the file's hash now."""
     _check_id(session)
     _check_id(report_id)
+    sha = sha or report_sha(report_id)
+    if not sha:
+        raise ValueError("no saved report %s to bind the pick to" % report_id)
     return _write_json(picks_dir(), session, {"session": session, "report": report_id, "groups": list(groups),
-                                              "at": at.isoformat()})
+                                              "report_sha256": sha, "at": at.isoformat()})
 
 
 def load(session: str) -> Optional[dict]:
@@ -171,6 +202,8 @@ def validate(session: Optional[str], report_id: str, groups: list, now: datetime
         raise NoPick("the pick belongs to another session")
     if p.get("report") != report_id:
         raise NoPick("the pick is for report %s, not %s" % (p.get("report"), report_id))
+    sha = report_sha(report_id)
+    if not sha or p.get("report_sha256") != sha: raise NoPick("the saved report changed since the pick; ask again")  # guard: report hash
     try:
         at = datetime.fromisoformat(p.get("at"))
         if at.tzinfo is None:
@@ -187,6 +220,12 @@ def validate(session: Optional[str], report_id: str, groups: list, now: datetime
     if missing:
         raise NoPick("not picked: %s" % ", ".join(missing))
     return p
+
+
+def unknown_except(r, groups: list, except_keys: list) -> list:
+    """The --except keys that match no offer in the picked groups of the shown report."""
+    offered = {f.key for f in r.findings if f.kind == "offer" and f.check in groups}
+    return [k for k in except_keys if k not in offered]
 
 
 def select(r, groups: list, except_keys: list) -> list:

@@ -31,6 +31,30 @@ def _dev(path):
     return os.stat(path).st_dev
 
 
+def _real(path) -> str:
+    return os.path.realpath(os.path.expanduser(path))
+
+
+def _watched(cfg, repo) -> bool:
+    """True when `repo` is a watched folder or inside one."""
+    if not isinstance(repo, str) or not repo:
+        return False
+    real = _real(repo)
+    for root in cfg.get("watch") or []:
+        r = _real(root)
+        if real == r or real.startswith(r.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+def _in_logs(sys, cfg, path) -> bool:
+    """True when `path` is one folder directly inside the session logs folder."""
+    if not isinstance(path, str) or not path:
+        return False
+    base = getattr(sys, "claude_dir", None) or cfg.get("claude_dir") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.dirname(_real(path)) == _real(os.path.join(str(base), "projects"))
+
+
 def _fresh(sys, cfg, check, item=None):
     item = item or {}
     if check == "sessions":
@@ -90,6 +114,8 @@ def do(sys, cfg, f):
             return _skip(f, "not offered for cleanup")
         if f.check not in STOPS + MOVES + ("branches",):
             return _skip(f, "no cleanup for %s" % f.check)
+        if f.check in ("worktrees", "branches") and not _watched(cfg, f.item.get("repo")): return _skip(f, "the repo is not inside a watched folder; left alone")  # guard: watch
+        if f.check == "logs" and not _in_logs(sys, cfg, f.item.get("path")): return _skip(f, "not inside the session logs folder; left alone")  # guard: logs folder
         try:
             if f.check in STOPS and _live(sys, f.item.get("pid")) is None:
                 return _skip(f, "already gone")

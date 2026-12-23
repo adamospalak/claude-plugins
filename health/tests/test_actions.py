@@ -409,7 +409,7 @@ class LogMove(Home):
         self.sys = FakeSys()
         self.sys.now_value = NOW
         self.sys.log_dirs = [{"name": self.name, "path": self.src, "bytes": 2, "newest": NOW - timedelta(days=20)}]
-        self.cfg = {"archive": self.archive, "days_old": 14, "lock_wait_s": 1}
+        self.cfg = {"archive": self.archive, "days_old": 14, "lock_wait_s": 1, "claude_dir": self.tmp}
 
     def offer(self):
         f = [x for x in logs.run(self.sys, self.cfg, None) if x.kind == "offer"]
