@@ -37,7 +37,16 @@ class ApprovalTest(unittest.TestCase):
         (job / "plan.md").write_text(PLAN, encoding="utf-8")
         return job
 
-    def _record(self, job, answer="Yes, go", channel="AskUserQuestion", **kw):
+    def test_only_the_offered_yes_counts(self):
+        job = self._job()
+        for answer in ("Yes, but do NOT start yet", "yes but change the budget first", "Approve? not sure", "Yes, go", "No", ""):
+            rec = self._record(job, answer=answer)
+            self.assertFalse(rec["body"]["approved"], answer)
+            self.assertFalse(approval.valid(self.cwd, job)[0], answer)
+        for answer in ("Yes", " yes "):
+            self.assertTrue(self._record(job, answer=answer)["body"]["approved"], answer)
+
+    def _record(self, job, answer="Yes", channel="AskUserQuestion", **kw):
         return approval.record(self.cwd, job, scope="plan", shown="summary", question="Approve?",
                                options=["Yes", "No"], answer=answer, channel=channel,
                                session_id="s1", **kw)

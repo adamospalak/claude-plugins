@@ -198,6 +198,17 @@ class HooksCoreTest(unittest.TestCase):
         self.assertTrue((job / ".approval-request.done.json").exists())
         self.assertTrue(approval.valid(self.cwd, job)[0])
 
+    def test_post_tool_typed_yes_but_is_not_an_approval(self):
+        job = self.job()
+        req = self.request(job)
+        ev = fixture("posttool_askuserquestion.json", cwd=self.cwd)
+        ev["tool_response"]["answers"] = {req["question"]: "Yes, but do NOT start yet"}
+        run_hook("post_tool.py", ev)
+        body = records.read_records("approval", self.cwd)[0]["body"]
+        self.assertEqual(body["answer"], "Yes, but do NOT start yet")
+        self.assertFalse(body["approved"])
+        self.assertEqual(approval.valid(self.cwd, job), (False, ["no approval"]))
+
     def test_post_tool_ignores_answers_without_request(self):
         job = self.job()
         ev = fixture("posttool_askuserquestion.json", cwd=self.cwd)

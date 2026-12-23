@@ -38,6 +38,7 @@ Each job is a folder, `docs/jobs/<date>-<name>/`, with one markdown file per pha
 
 - The yes is read from your answer to the approval question. A yes typed in chat, or passed on by another session, is
   never recorded as one.
+- Only the offered yes option counts. A typed answer such as "Yes, but do not start yet" is recorded as a no.
 - Until there is a recorded yes, the hook refuses to send out an `orchestration:worker` agent.
 - The yes covers your words, the goal, the decisions and the run rules. Change one of those and it lapses. Editing the
   tasks does not affect it.
@@ -56,8 +57,6 @@ Optional, in `.claude/orchestration.json` in your repository.
 
 ## Known limits
 
-- Any answer that starts with "yes" or "approve" counts, so a typed "Yes, but do not start yet" is recorded as a yes. To
-  hold off, pick or type an answer that starts with something else.
 - The approval gate catches mix-ups. It is not a security boundary: a program that can run shell commands as you could
   write a yes itself, and the hook does not check which session answered.
 - Only `orchestration:worker` agents are gated. Edits by the main session and other agent types are not.

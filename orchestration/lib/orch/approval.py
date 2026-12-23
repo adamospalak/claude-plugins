@@ -12,11 +12,12 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def _is_yes(answer: str, channel: str) -> bool:
+def _is_yes(answer: str, channel: str, options: List[str]) -> bool:
+    """Only an offered yes option counts; typed text such as "Yes, but not yet" does not."""
     if channel == "ExitPlanMode":
         return True
     a = (answer or "").strip().lower()
-    return a.startswith("yes") or a.startswith("approve")
+    return a.startswith(("yes", "approve")) and a in [str(o).strip().lower() for o in options]
 
 
 def record(cwd: str, job: Optional[Path], *, scope: str, shown: str, question: str,
@@ -32,7 +33,7 @@ def record(cwd: str, job: Optional[Path], *, scope: str, shown: str, question: s
         "options": list(options),
         "answer": answer,
         "channel": channel,
-        "approved": _is_yes(answer, channel),
+        "approved": _is_yes(answer, channel, options),
         "covered_hash": None,
         "covered_parts": None,
         "contract_path": None,
