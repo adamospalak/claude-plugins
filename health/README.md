@@ -1,0 +1,76 @@
+# health
+
+Finds what agent work left behind on a Mac, tells you once a week in one line, and cleans up only what you pick.
+Python 3.9 standard library, macOS, Claude Code 2.1.337 or later.
+
+## What it finds
+
+| Group | Offered for cleanup when |
+|---|---|
+| Quiet sessions | open and idle over 72 h, not waiting on you, nothing still running under them |
+| Old servers | dev servers, MCP servers, headless browsers and `claude -p` runs with no parent, over 24 h old |
+| Merged worktrees | merged into the default branch, clean, over 14 days old, no process working inside |
+| Merged branches | merged, not checked out anywhere, over 14 days old, not on the keep list |
+| Test logs | session logs of test projects that lived under a temp folder, untouched 14 days |
+
+Everything else is counted under "Not offered" with the reason. "Not checked" always appears; a check that could not
+run is never reported as fine. Thresholds are settings.
+
+## What it never does
+
+- Delete anything. Worktrees are moved, branches are saved under `refs/archive/<run id>/<name>` first, logs are moved.
+- Force or group-kill. A session or server gets a normal stop signal to one exact pid, after the pid, start time and
+  command are checked again.
+- Clean without your pick. `health clean` refuses unless a pick from this session, in the last 30 minutes, matches the
+  report. A headless run cannot ask, so it can never clean.
+- Send a name or a path in a notification. Notifications and `--line` carry counts only.
+- Send a finding that touches a keep-private folder or word.
+
+## Use
+
+- `health:check` ("health check"): show the report, change nothing.
+- `health:clean` ("clean up"): names every quiet session, asks what to stop and what to archive, then cleans.
+- `health:setup` ("set up health"): the weekly job.
+
+The CLI is `scripts/health`: `check [--only NAME] [--json | --line] [--details] [--sessions F]`, `checks`, `ask`,
+`clean`, `mute`, `setup`, `weekly`, `send`. Exit codes for `check`: 0 nothing to clean up, 1 something to clean up,
+2 bad usage, 3 a check could not run.
+
+## Undo
+
+Every action (the undo line) prints its way back, and the same line is kept in health's own folder (`~/.local/share/agent-health/`,
+or `$AGENT_HEALTH_HOME`).
+
+| Group | Way back |
+|---|---|
+| Quiet sessions | `claude --resume <id>` |
+| Old servers | the original command and folder |
+| Worktrees | the `git worktree move` in reverse |
+| Branches | `git branch <name> refs/archive/<run id>/<name>` |
+| Test logs | the move-back line |
+
+## Uninstalling
+
+Run `health setup --remove` before uninstalling the plugin. It unloads the weekly job and moves its file to the
+archive folder. Without it the job keeps running from its own copy.
+
+## Compared with the built-ins
+
+Reported, not gated. Health does not replace these; it covers what they leave out.
+
+| Built-in | What it does | What health adds |
+|---|---|---|
+| `/doctor` | checks installation and settings | the weekly job can attach its text as advice; type `/doctor` yourself in a session, a skill cannot start it |
+| `claude doctor` | the same check from the shell | nothing; health never runs it |
+| `/skill-doctor` | checks skills | not covered |
+| `claude agents` | lists sessions | idle time, and a cleanup for quiet ones |
+| `/usage` | plan usage | not covered; see the audit plugin |
+| `/insights` | a report on your sessions | not covered |
+| the session task list | one session's tasks | not covered |
+
+## Known limits
+
+- A question asked in plain text looks idle to Claude Code's session state. That is why `clean` names every quiet
+  session before you pick, and why you can leave any out.
+- The pick guard stops mistakes, not a determined program running as you: one that writes the pick itself, points
+  `AGENT_HEALTH_HOME` somewhere else, or claims another session's id is not stopped.

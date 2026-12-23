@@ -1,0 +1,12 @@
+{
+  "name": "health",
+  "version": "0.1.0",
+  "description": "Weekly check for quiet sessions, old servers, merged worktrees and branches, and test logs, with a cleanup that moves rather than deletes.",
+  "license": "MIT",
+  "author": {
+    "name": "Plugin author"
+  },
+  "engines": {
+    "claude-code": ">=2.1.337"
+  }
+}

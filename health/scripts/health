@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""health: find what is worth tidying and clean up only what was picked.
+
+Exit codes: 0 nothing to clean up, 1 something to clean up, 2 bad usage, 3 a check could not run.
+`ask`: 0 printed, 1 nothing to ask, 2 bad usage, 4 no session to bind a pick to.
+`clean`: 0 all done, 1 some skipped, 2 bad usage, 4 no valid pick.
+`mute KEY --why TEXT`: 0 muted, 1 no finding matches, 2 bad usage (no reason).
+`send`: 0 all sent or sending is off (it says why), 1 some still queued.
+`weekly`: the check's exit code; 3 when the run failed (it still notifies).
+`setup --print|--install|--update|--remove [--answers F]`: 0 done, 2 bad usage, 3 failed.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
+
+SUBCOMMANDS = (
+    ("check", "run the checks and print the report"),
+    ("checks", "list the checks"),
+    ("ask", "print the questions for a pick"),
+    ("clean", "clean up the recorded pick"),
+    ("mute", "stop offering an item"),
+    ("setup", "set up the weekly run"),
+    ("weekly", "the weekly run"),
+    ("send", "send queued finding records to the send command"),
+)
+
+
+class _Usage(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise _Usage(message)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = _Parser(prog="health", description="Subcommands: " + ", ".join(n for n, _ in SUBCOMMANDS))
+    sub = p.add_subparsers(dest="command", metavar="{" + ",".join(n for n, _ in SUBCOMMANDS) + "}")
+    sub.required = True
+    for name, text in SUBCOMMANDS:
+        sp = sub.add_parser(name, help=text)
+        if name == "check":
+            sp.add_argument("--only", metavar="NAME")
+            g = sp.add_mutually_exclusive_group()
+            g.add_argument("--json", action="store_true")
+            g.add_argument("--line", action="store_true")
+            sp.add_argument("--details", action="store_true")
+            sp.add_argument("--sessions", metavar="F", help="JSON list of sessions from elsewhere, or - for stdin")
+        elif name == "ask":
+            sp.add_argument("--report", metavar="ID", required=True)
+        elif name == "clean":
+            sp.add_argument("--report", metavar="ID", required=True)
+            sp.add_argument("--groups", metavar="A,B", required=True)
+            sp.add_argument("--except", dest="except_keys", metavar="KEY", action="append", default=[])
+        elif name == "mute":
+            sp.add_argument("key", metavar="KEY")
+            sp.add_argument("--why", metavar="TEXT", default=None)
+        elif name == "setup":
+            g = sp.add_mutually_exclusive_group(required=True)
+            for flag in ("--print", "--install", "--update", "--remove"):
+                g.add_argument(flag, dest=flag[2:], action="store_true")
+            sp.add_argument("--answers", metavar="F", help="JSON object of setup answers, or - for stdin")
+    return p
+
+
+def _read_sessions(arg):
+    try:
+        raw = sys.stdin.read() if arg == "-" else open(arg, encoding="utf-8").read()
+        data = json.loads(raw)
+    except (OSError, ValueError) as e:
+        raise _Usage("--sessions: %s" % e)
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise _Usage("--sessions: expected a JSON list of objects")
+    return data
+
+
+def cmd_check(args, machine, cfg) -> int:
+    from agent_health import report, settings
+    from agent_health.system import Sys
+    if args.only is not None and args.only not in report.CHECKS:
+        raise _Usage("no check named %r (see `health checks`)" % args.only)
+    extra = _read_sessions(args.sessions) if args.sessions else None
+    if cfg is None:
+        try:
+            cfg = settings.load()
+        except settings.SettingsError as e:
+            sys.stderr.write("health check: %s\n" % e)
+            return 3
+    if machine is None:
+        machine = Sys(paths=cfg.get("paths"), claude_dir=cfg.get("claude_dir"))
+    try:
+        last = report.logs_last(report.latest())
+    except (OSError, ValueError, KeyError, TypeError):
+        last = None
+    r = report.run_all(machine, cfg, only=args.only, extra=extra, last=last)
+    if args.only is None:
+        # kept in health's own folder, never in a watched repo: the next run compares against it and
+        # `health ask --report ID` points at it
+        try:
+            report.save(r)
+        except (OSError, ValueError) as e:
+            sys.stderr.write("health check: report not saved: %s\n" % e)
+    if args.json:
+        print(report.to_json(r))
+    elif args.line:
+        print(report.line(r, 0))
+    else:
+        sys.stdout.write(report.text(r, details=args.details))
+        if args.details:
+            print("Report %s" % r.id)
+        from agent_health import setup
+        try:
+            old = setup.stale(cfg)
+        except (OSError, ValueError):
+            old = None
+        if old:
+            print(old)
+    return report.exit_code(r)
+
+
+def _load_report(rid):
+    from agent_health import report
+    try:
+        return report.load(rid)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise _Usage("no saved report %r: %s" % (rid, e))
+
+
+def cmd_ask(args) -> int:
+    from datetime import datetime, timezone
+    from agent_health import picks
+    r = _load_report(args.report)
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        sys.stderr.write("health ask: CLAUDE_CODE_SESSION_ID is unset, so no pick could be recorded\n")
+        return 4
+    try:
+        out = picks.ask(r, session, datetime.now(timezone.utc))
+    except picks.NothingToAsk as e:
+        sys.stderr.write("health ask: %s\n" % e)
+        return 1
+    except ValueError as e:
+        raise _Usage(str(e))
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def cmd_clean(args, machine, cfg) -> int:
+    from agent_health import actions, picks, settings, store
+    from agent_health.model import GROUPS
+    from agent_health.system import Sys
+    groups = [g.strip() for g in args.groups.split(",") if g.strip()]
+    if not groups or any(g not in GROUPS for g in groups):
+        raise _Usage("--groups takes names from: %s" % ",".join(GROUPS))
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        sys.stderr.write("health clean: no valid pick: CLAUDE_CODE_SESSION_ID is unset; a headless run cannot clean\n")
+        return 4
+    r = _load_report(args.report)
+    unknown = picks.unknown_except(r, groups, args.except_keys)
+    if unknown: raise _Usage("--except matches no offer in the picked groups: %s" % ", ".join(unknown))  # guard: except typo
+    if cfg is None:
+        try:
+            cfg = settings.load()
+        except settings.SettingsError as e:
+            sys.stderr.write("health clean: %s\n" % e)
+            return 2
+    if machine is None:
+        machine = Sys(paths=cfg.get("paths"), claude_dir=cfg.get("claude_dir"))
+    try:
+        picks.validate(session, r.id, groups, machine.now())  # guard: lifetime is picks.MINUTES, never a setting
+    except picks.NoPick as e:
+        sys.stderr.write("health clean: no valid pick: %s\n" % e)
+        return 4
+    run_cfg = dict(cfg, run_id=r.id)
+    pid = os.environ.get("CLAUDE_PID", "")
+    if pid.isdigit():
+        run_cfg["me"] = int(pid)
+    skipped = 0
+    try:
+        with settings.lock(run_cfg.get("lock_wait_s", 60)):  # one lock for the whole run, not per item
+            return _clean_items(machine, run_cfg, cfg, picks.select(r, groups, args.except_keys))
+    except settings.Busy as e:
+        print("stopped: %s; nothing was done" % e)
+        return 1
+
+
+def _clean_items(machine, run_cfg, cfg, items) -> int:
+    from agent_health import actions, settings, store
+    skipped = 0
+    for f in items:
+        try:
+            res = actions.do(machine, run_cfg, f)
+        except settings.Busy as e:
+            print("stopped: %s; nothing more was done" % e)
+            skipped += 1
+            break
+        if res.done:
+            print("done %s: %s" % (res.key, res.why))
+            try:
+                store.cleaned(res, f, cfg)
+            except Exception as e:  # the cleanup stands; only its record is missing
+                sys.stderr.write("health clean: record not written for %s: %s\n" % (res.key, e))
+            if res.undo:
+                print("  undo: %s" % res.undo)
+        else:
+            skipped += 1
+            print("skipped %s: %s" % (res.key, res.why))
+    return 1 if skipped else 0
+
+
+def _cfg(cfg, name):
+    from agent_health import settings
+    if cfg is not None:
+        return cfg
+    try:
+        return settings.load()
+    except settings.SettingsError as e:
+        sys.stderr.write("health %s: %s\n" % (name, e))
+        return None
+
+
+def cmd_mute(args, cfg) -> int:
+    from agent_health import store
+    if not args.why or not args.why.strip():
+        raise _Usage("mute needs a reason: health mute KEY --why TEXT")
+    cfg = _cfg(cfg, "mute")
+    if cfg is None:
+        return 2
+    if store.mute(args.key, args.why, cfg):
+        print("muted %s: %s" % (args.key, args.why.strip()))
+        return 0
+    print("no finding matches %s; nothing muted" % args.key)
+    return 1
+
+
+def cmd_send(cfg) -> int:
+    from agent_health import store
+    cfg = _cfg(cfg, "send")
+    if cfg is None:
+        return 2
+    why = store.send_blocked(cfg)
+    if why:
+        print("health send: %s" % why)
+        return 0
+    n = store.send(cfg)
+    left = store.queued()
+    print("sent %d record%s, %d still queued" % (n, "" if n == 1 else "s", left))
+    return 1 if left else 0
+
+
+def cmd_weekly(machine, cfg) -> int:
+    from agent_health import settings, weekly
+    from agent_health.system import Sys
+    if cfg is None:
+        try:
+            cfg = settings.load()
+        except settings.SettingsError as e:
+            sys.stderr.write("health weekly: %s\n" % e)
+            weekly.notify(weekly.FAIL_LINE, settings.defaults())
+            return 3
+    if machine is None:
+        machine = Sys(paths=cfg.get("paths"), claude_dir=cfg.get("claude_dir"))
+    return weekly.run(machine, cfg)
+
+
+def cmd_setup(args) -> int:
+    from agent_health import settings, setup
+    answers = None
+    if args.answers:
+        try:
+            if args.answers == "-":
+                raw = sys.stdin.read()
+            else:
+                with open(args.answers, encoding="utf-8") as f:
+                    raw = f.read()
+            answers = json.loads(raw)
+        except (OSError, ValueError) as e:
+            raise _Usage("--answers: %s" % e)
+        if not isinstance(answers, dict):
+            raise _Usage("--answers: expected a JSON object")
+    try:
+        if args.remove:
+            where = setup.remove()
+            print("unloaded; " + ("plist moved to %s" % where if where else "no plist was installed"))
+            return 0
+        if args.update:
+            print("updated; the job now runs %s" % setup.update())
+            return 0
+        p = setup.plan(answers if answers is not None else settings.load())
+        if args.print:
+            sys.stdout.write(setup.show(p))
+            return 0
+        print("installed %s" % setup.install(p))
+        print("A test notification was sent. Say whether it arrived; setup is not done until it did.")
+        return 0
+    except (setup.SetupError, settings.SettingsError, OSError) as e:
+        sys.stderr.write("health setup: %s\n" % e)
+        return 3
+
+
+def cmd_checks() -> int:
+    from agent_health import report
+    from agent_health.model import GROUPS
+    for name in report.CHECKS:
+        print("%-10s %s" % (name, GROUPS[name]))
+    return 0
+
+
+def main(argv=None, machine=None, cfg=None) -> int:
+    try:
+        args = build_parser().parse_args(argv)
+        if args.command == "check":
+            return cmd_check(args, machine, cfg)
+        if args.command == "checks":
+            return cmd_checks()
+        if args.command == "ask":
+            return cmd_ask(args)
+        if args.command == "clean":
+            return cmd_clean(args, machine, cfg)
+        if args.command == "mute":
+            return cmd_mute(args, cfg)
+        if args.command == "send":
+            return cmd_send(cfg)
+        if args.command == "weekly":
+            return cmd_weekly(machine, cfg)
+        if args.command == "setup":
+            return cmd_setup(args)
+    except _Usage as e:
+        sys.stderr.write("health: %s\n" % e)
+        return 2
+    except SystemExit as e:
+        return int(e.code) if isinstance(e.code, int) else 2
+    sys.stderr.write("health %s: not built yet\n" % args.command)
+    return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

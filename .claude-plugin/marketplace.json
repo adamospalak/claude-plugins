@@ -14,6 +14,16 @@
       "name": "audit",
       "source": "./audit",
       "description": "Where your Claude Code usage and time go, what a launch will cost, and whether a change helped."
+    },
+    {
+      "name": "health",
+      "source": "./health",
+      "description": "Find and tidy quiet sessions, old servers, merged worktrees and branches, and test logs."
+    },
+    {
+      "name": "operations",
+      "source": "./operations",
+      "description": "Plain progress steps and a step counter for long jobs."
     }
   ]
 }

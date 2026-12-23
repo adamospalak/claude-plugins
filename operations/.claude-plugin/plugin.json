@@ -1,0 +1,12 @@
+{
+  "name": "operations",
+  "version": "0.1.0",
+  "description": "Plain progress steps and a step counter for long jobs.",
+  "license": "MIT",
+  "author": {
+    "name": "Plugin author"
+  },
+  "engines": {
+    "claude-code": ">=2.1.337"
+  }
+}
