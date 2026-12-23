@@ -54,7 +54,7 @@ def run_all(machine, cfg: dict, only: Optional[str] = None, extra: Optional[list
                                     why="could not run: %s: %s" % (type(e).__name__, e)))
             continue
         findings.extend(got)
-    skip = [r for r in cfg.get("ignore") or [] if isinstance(r, str) and r.strip()]
+    skip = settings.skip_list(cfg)
     if skip:
         findings = [f for f in findings if not _in_skipped(cfg, f)]
     findings = _apply_mutes(findings)

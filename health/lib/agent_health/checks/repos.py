@@ -20,7 +20,7 @@ def find(cfg: dict):
     A watched folder that is missing gives an `unchecked` finding, never silence."""
     repos, findings = [], []
     seen = set()
-    skip = {os.path.realpath(os.path.expanduser(r)) for r in cfg.get("ignore") or [] if isinstance(r, str) and r.strip()}
+    skip = {settings.folder_id(r) for r in settings.skip_list(cfg)} - {None}
     for root in cfg.get("watch") or []:
         if settings.ignored(cfg, root):
             continue
@@ -29,7 +29,7 @@ def find(cfg: dict):
                                     why="could not run: %s is missing or unreadable" % root, path=root))
             continue
         unreadable = []
-        _walk(root, 0, repos, seen, unreadable, os.path.realpath(root), skip)
+        _walk(root, 0, repos, seen, unreadable, skip)
         for u in unreadable:
             # a folder we cannot list may hold repos: say so, never report it as nothing to clean up
             findings.append(Finding("repos", "repos:" + u, "unchecked", "Watched folder not readable",
@@ -38,8 +38,7 @@ def find(cfg: dict):
     return repos, findings
 
 
-def _walk(folder: str, depth: int, out: list, seen: set, unreadable: list, real: str, skip: set) -> None:
-    """`real` is `folder` with links resolved; links below a watched folder are never followed, so it stays true."""
+def _walk(folder: str, depth: int, out: list, seen: set, unreadable: list, skip: set) -> None:
     try:
         names = sorted(os.listdir(folder))
     except OSError:
@@ -55,10 +54,10 @@ def _walk(folder: str, depth: int, out: list, seen: set, unreadable: list, real:
         if n in SKIP:
             continue
         p = os.path.join(folder, n)
-        if os.path.join(real, n) in skip:
+        if skip and settings.folder_id(p) in skip:
             continue
         if os.path.isdir(p) and not os.path.islink(p):
-            _walk(p, depth + 1, out, seen, unreadable, os.path.join(real, n), skip)
+            _walk(p, depth + 1, out, seen, unreadable, skip)
 
 
 def g(sys, repo: str, *args: str) -> str:

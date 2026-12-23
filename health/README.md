@@ -99,13 +99,13 @@ The CLI is `scripts/health`: `check [--only NAME] [--json | --line] [--details] 
 
 ## Undo
 
-Every action prints its way back (the undo line), and `health history` lists those lines later. They are kept in
+Every action prints its way back (the undo line), and "undo the cleanup" lists those lines later. They are kept in
 health's own folder (`~/.local/share/agent-health/`, or `$AGENT_HEALTH_HOME`).
 
 | Group | Way back |
 |---|---|
 | Quiet sessions | `claude --resume <id>` |
-| Old servers | the original command and folder |
+| Old servers | the command and folder it ran from, as `ps` showed them; quotes around arguments are lost |
 | Worktrees | the `git worktree move` in reverse |
 | Branches | `git branch <name> refs/archive/<run id>/<name>` |
 | Test logs | the move-back line |
@@ -120,9 +120,9 @@ its copy with the version installed on your Mac; it does not look online for new
 
 ## Uninstalling
 
-Run `health setup --remove` before uninstalling the plugin, or ask Claude to remove the weekly health job. It unloads the
-job and moves its file to the archive folder. Without it the job keeps running from its own copy, and says so each week.
-If the plugin is already gone:
+Remove the weekly job before uninstalling the plugin: ask Claude to "remove the weekly health job", or run the command
+below, which also works when the plugin is already gone. It unloads the job and moves its file to the archive folder.
+Without it the job keeps running from its own copy, and says so each week.
 
 ```
 ~/.local/share/agent-health/health setup --remove

@@ -58,8 +58,8 @@ rerun, and ask again. Say "setup is done" only after the user says the notificat
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/health setup --update
 ```
 
-If it says the job's version is already current, the session may still use the old plugin: ask the user to restart
-Claude Code and say "update health" again.
+It prints the version the job now runs. If it says the job is newer than this plugin, this session still uses the old
+plugin: ask the user to restart Claude Code and say "update health" again. If it says the job is off, say so plainly.
 
 **Change a setting.** Write only the settings that change to the answers file. The rest keep their saved value, and
 `null` puts one back to its default. Then follow steps 2 and 3.

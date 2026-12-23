@@ -300,7 +300,8 @@ def cmd_setup(args) -> int:
             print("Reports, settings and undo lines stay in %s" % settings.home())
             return 0
         if args.update:
-            print("updated; the job now runs %s" % setup.update())
+            setup.update()
+            print("updated; the weekly job now runs health %s" % setup.plugin_version())
             return 0
         p = setup.plan(answers or {})
         if args.print:

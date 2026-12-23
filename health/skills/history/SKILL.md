@@ -15,7 +15,7 @@ this Mac and nothing in it is sent. It does not know whether an item was already
 ## Bringing something back
 
 1. Ask which item, unless the user already named exactly one.
-2. Show its undo line word for word and say what it does. An old server's line starts that program again; a session's
+2. Show its undo line word for word and say what it does. An old server's line starts that program again, but quotes inside its arguments are lost, so read it first; a session's
    line opens the session, so give it to the user to run in a new terminal.
 3. Run the line only after a yes to that line. Run it exactly as printed, one item at a time.
 4. Report what it printed. If it fails, say so and stop. Do not try another way.

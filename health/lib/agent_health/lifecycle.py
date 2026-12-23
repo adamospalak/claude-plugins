@@ -32,10 +32,14 @@ def state(machine, cfg: dict, have: str) -> State:
     if not pid:
         return State("unknown", None, None, "setup was not run from an installed plugin")
     try:
-        rows = [r for r in machine.plugins() if r["id"] == pid]
+        every = machine.plugins()
     except SysError as e:
         return State("unknown", None, None, str(e))
+    rows = [r for r in every if r["id"] == pid]
     if not rows:
+        moved = [r["id"] for r in every if r["id"].split("@")[0] == pid.split("@")[0]]
+        if moved:
+            return State("unknown", None, None, "it is now installed as %s; say \"update health\"" % moved[0])
         return State("gone", None, None, "")
     new = max(rows, key=lambda r: version_key(r.get("version")))
     if version_key(new.get("version")) > version_key(have):

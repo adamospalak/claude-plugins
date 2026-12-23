@@ -7,6 +7,7 @@ import socket
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import settings
 from ..model import Finding
 from ..system import SysError
 from . import known
@@ -148,6 +149,8 @@ def _judge(sys, cfg, procs, proc, row, rec, now):
     waiting, what = _waiting(row, rec, sid, cfg, sys)
     if waiting:
         return f("not_offered", "waiting on you: %s" % what, idle=idle)
+    if not cwd and settings.skip_list(cfg):
+        return f("not_offered", "its folder is unknown, and you skip some folders", idle=idle)
     blocker = _blocker(procs, proc.pid)
     if blocker is not None:
         return f("not_offered", "still running something: %s" % blocker.command[:60], idle=idle)

@@ -16,6 +16,10 @@ Fixed
 - Changing one setting keeps the others.
 - `health check` no longer offers to update a weekly job that was removed.
 - `setup --update` and `--install` refuse to run from the weekly job's own copy.
+- A failed update puts the old weekly job back, and says so if it cannot.
+- An older plugin no longer replaces a newer weekly job.
+- Removing the job works when the archive folder is on another disk.
+- The undo line of a server works when its program's path holds a space.
 - Update messages print a command that runs as shown.
 
 ## 0.1.0

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 
+from .. import settings
 from ..model import Finding
 from ..system import SysError
 from . import known
@@ -41,7 +42,10 @@ def run(sys, cfg) -> list:
         kind = known.kind_of(p.command)
         key = "orphans:" + hashlib.sha1((p.command + "\0" + cwd).encode("utf-8")).hexdigest()[:12]
         item = {"pid": p.pid, "started": p.started.isoformat(), "command": p.command, "cwd": cwd, "kind": kind}
-        if kind:
+        if kind and not cwd and settings.skip_list(cfg):
+            out.append(Finding("orphans", key, "not_offered", "Old %s" % kind, age_days=age_h / 24.0, item=item,
+                               why="its folder is unknown, and you skip some folders"))
+        elif kind:
             out.append(Finding("orphans", key, "offer", "Old %s" % kind, why="parent gone, %.0f hours old" % age_h,
                                path=cwd, age_days=age_h / 24.0, item=item))
         elif _inside(cwd, cfg.get("watch") or []):
