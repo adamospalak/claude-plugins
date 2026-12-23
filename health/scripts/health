@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""health: find what is worth tidying and clean up only what was picked.
+
+Exit codes: 0 nothing to clean up, 1 something to clean up, 2 bad usage, 3 a check could not run.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+SUBCOMMANDS = (
+    ("check", "run the checks and print the report"),
+    ("checks", "list the checks"),
+    ("ask", "print the questions for a pick"),
+    ("clean", "clean up the recorded pick"),
+    ("mute", "stop offering an item"),
+    ("setup", "set up the weekly run"),
+    ("weekly", "the weekly run"),
+    ("send", "send the weekly line"),
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="health", description="Subcommands: " +
+                                ", ".join(n for n, _ in SUBCOMMANDS))
+    sub = p.add_subparsers(dest="command", metavar="{" + ",".join(n for n, _ in SUBCOMMANDS) + "}")
+    sub.required = True
+    for name, text in SUBCOMMANDS:
+        sub.add_parser(name, help=text)
+    return p
+
+
+def main(argv=None) -> int:
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as e:
+        return int(e.code) if isinstance(e.code, int) else 2
+    sys.stderr.write("health %s: not built yet\n" % args.command)
+    return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

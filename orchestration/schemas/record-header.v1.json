@@ -12,9 +12,9 @@
     "producer": {"type": "string", "description": "plugin and version"},
     "host": {"type": "string"},
     "repo": {"type": "string"},
-    "branch": {"type": "string"},
-    "commit": {"type": "string"},
-    "session_id": {"type": "string"},
+    "branch": {"type": ["string", "null"]},
+    "commit": {"type": ["string", "null"]},
+    "session_id": {"type": ["string", "null"]},
     "sensitivity": {"type": "string", "enum": ["normal", "private", "restricted"]},
     "links": {"type": "array", "items": {"type": "string"}},
     "body": {"type": "object"}
