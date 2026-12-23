@@ -87,6 +87,39 @@ class SessionTests(unittest.TestCase):
         self.assertEqual([f.kind for f in out], ["not_offered"])
         self.assertIn("a plan sign-off", out[0].why)
 
+    def test_waiting_record_in_the_session_repo_never_offered(self):
+        # The record is found on disk through the session folder's repo, not handed in by cfg.
+        # Removing `found = _repo_status(...)` in sessions._waiting makes this fail.
+        import json as _json
+        with tempfile.TemporaryDirectory() as t:
+            t = os.path.realpath(t)
+            d = Path(t, ".records", "session_status")
+            d.mkdir(parents=True)
+            old = {"id": "a", "time": "2026-01-01T00:00:00Z", "session_id": "s1", "body": {"state": "working"}}
+            new = {"id": "b", "time": "2026-01-01T01:00:00Z", "session_id": "s1",
+                   "body": {"state": "waiting_on_user", "waiting_for": "a plan sign-off"}}
+            other = {"id": "c", "time": "2026-01-01T02:00:00Z", "session_id": "s2", "body": {"state": "idle"}}
+            for r in (old, new, other):
+                (d / (r["id"] + ".json")).write_text(_json.dumps(r))
+            fs = make(100, row_extra={"cwd": t})
+            fs.git_out[(t, ("--no-optional-locks", "rev-parse", "--path-format=absolute", "--git-common-dir"))] = t + "/.git\n"
+            out = run(fs)
+            self.assertEqual([f.kind for f in out], ["not_offered"])
+            self.assertIn("a plan sign-off", out[0].why)
+
+    def test_newest_repo_record_wins(self):
+        import json as _json
+        with tempfile.TemporaryDirectory() as t:
+            t = os.path.realpath(t)
+            d = Path(t, ".records", "session_status")
+            d.mkdir(parents=True)
+            for r in ({"id": "a", "time": "2026-01-01T00:00:00Z", "session_id": "s1", "body": {"state": "waiting_on_user"}},
+                      {"id": "b", "time": "2026-01-01T01:00:00Z", "session_id": "s1", "body": {"state": "idle"}}):
+                (d / (r["id"] + ".json")).write_text(_json.dumps(r))
+            fs = make(100, row_extra={"cwd": t})
+            fs.git_out[(t, ("--no-optional-locks", "rev-parse", "--path-format=absolute", "--git-common-dir"))] = t + "/.git\n"
+            self.assertEqual(kinds(fs), ["offer"])
+
     def test_playwright_mcp_child_still_offered(self):
         fs = make(100, children=["npm exec @playwright/mcp"])
         self.assertEqual(kinds(fs), ["offer"])

@@ -1,6 +1,8 @@
 """Claude Code sessions: offered only when idle, alive, the same process, and not waiting on the user."""
 from __future__ import annotations
 
+import json
+import os
 import socket
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,12 +71,41 @@ def _blocker(procs, pid):
     return None
 
 
-def _waiting(row, rec, sid, cfg):
+def _repo_status(sys, cwd, sid):
+    """Newest orchestration session status record for this session in its folder's repo, as
+    {session_id, state, waiting_for}, or None. Read-only; a folder that is not a repo has none."""
+    if not cwd or not sid:
+        return None
+    try:
+        common = sys.git(cwd, "--no-optional-locks", "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    except SysError:
+        return None
+    if not common or not os.path.isabs(common):
+        return None
+    d = Path(common).parent / ".records" / "session_status"
+    best = None
+    if d.is_dir():
+        for f in d.glob("*.json"):
+            try:
+                r = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(r, dict) and r.get("session_id") == sid:
+                if best is None or (r.get("time", ""), r.get("id", "")) > (best.get("time", ""), best.get("id", "")):
+                    best = r
+    if best is None:
+        return None
+    body = best.get("body") or {}
+    return {"session_id": sid, "state": body.get("state"), "waiting_for": body.get("waiting_for")}
+
+
+def _waiting(row, rec, sid, cfg, sys=None):
     """Return (True, what it waits for) when the session waits on the user."""
     status = (rec or {}).get("status") or row.get("status")
     state = row.get("state") or (rec or {}).get("state")
     what = (rec or {}).get("waitingFor") or row.get("waitingFor")
-    for r in cfg.get("status_records") or []:
+    found = _repo_status(sys, row.get("cwd") or (rec or {}).get("cwd"), sid) if sys is not None else None
+    for r in list(cfg.get("status_records") or []) + ([found] if found else []):
         if r.get("session_id") == sid and r.get("state") == "waiting_on_user":
             return True, what or r.get("waiting_for") or "his answer"
     if status == "waiting" or state == "blocked":
@@ -114,7 +145,7 @@ def _judge(sys, cfg, procs, proc, row, rec, now):
     status = (rec or {}).get("status") or row.get("status")
     if status == "busy" or idle <= hours:
         return None
-    waiting, what = _waiting(row, rec, sid, cfg)
+    waiting, what = _waiting(row, rec, sid, cfg, sys)
     if waiting:
         return f("not_offered", "waiting on you: %s" % what, idle=idle)
     blocker = _blocker(procs, proc.pid)
