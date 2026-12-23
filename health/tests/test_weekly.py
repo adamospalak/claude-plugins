@@ -218,3 +218,27 @@ class Weekly(WeeklyBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeeksWaiting(WeeklyBase):
+    """The notification adds "(waiting N weeks)" once a weekly report has been ignored (DESIGN 4)."""
+
+    def _r(self, i, offers=True):
+        from agent_health.model import Finding
+        fs = [Finding("orphans", "orphans:x", "offer", "x")] if offers else []
+        return report.Report("2026010%dT090000Z" % i, "2026-01-0%dT09:00:00+00:00" % i, fs)
+
+    def test_counts_ignored_weeks_and_resets_on_nothing(self):
+        from agent_health import weekly
+        self.assertEqual(weekly.weeks_waiting(self._r(1)), 1)
+        self.assertEqual(weekly.weeks_waiting(self._r(2)), 2)
+        self.assertTrue(report.line(self._r(3), weekly.weeks_waiting(self._r(3))).endswith("(waiting 3 weeks)"))
+        self.assertEqual(weekly.weeks_waiting(self._r(4, offers=False)), 0)
+        self.assertEqual(weekly.weeks_waiting(self._r(5)), 1)
+
+    def test_a_cleanup_resets_the_count(self):
+        from agent_health import weekly
+        weekly.weeks_waiting(self._r(1))
+        weekly.weeks_waiting(self._r(2))
+        with mock.patch.object(store, "records_all", lambda: [{"time": "2026-01-02T12:00:00Z", "body": {"state": "cleaned"}}]):
+            self.assertEqual(weekly.weeks_waiting(self._r(3)), 1)

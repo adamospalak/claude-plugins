@@ -92,6 +92,35 @@ def _write_text(rid: str, body: str) -> str:
     return path
 
 
+def weeks_waiting(r) -> int:
+    """How many weekly runs in a row, this one included, have offered something with no cleanup since.
+    Kept in <home>/weekly/history.jsonl, one line per weekly run; the notification says "(waiting N weeks)" from 2."""
+    d = settings.home() / "weekly"
+    d.mkdir(parents=True, exist_ok=True)
+    hist = d / "history.jsonl"
+    rows = []
+    if hist.exists():
+        for ln in hist.read_text(encoding="utf-8").splitlines():
+            try:
+                rows.append(json.loads(ln))
+            except ValueError:
+                continue
+    cleaned = [x.get("time", "") for x in store.records_all() if (x.get("body") or {}).get("state") == "cleaned"]
+    last_clean = max(cleaned) if cleaned else ""
+    offers = len(report._offers(r))
+    n = 0
+    if offers:
+        n = 1
+        for row in reversed(rows):
+            if row.get("offers", 0) > 0 and row.get("at", "") > last_clean:
+                n += 1
+            else:
+                break
+    with open(str(hist), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": r.id, "at": r.at, "offers": offers}) + "\n")
+    return n
+
+
 def run(sys, cfg: dict, runner: Optional[Callable] = None) -> int:
     """One weekly run. Returns the check's exit code; 3 when the run itself failed."""
     try:
@@ -104,7 +133,7 @@ def run(sys, cfg: dict, runner: Optional[Callable] = None) -> int:
         _write_text(r.id, body)
         print(body, end="")
         store.send(cfg)
-        msg = report.line(r, 0)
+        msg = report.line(r, weeks_waiting(r))
     except Exception as e:  # any crash still tells him
         print("health weekly: failed: %s: %s" % (type(e).__name__, e))
         notify(FAIL_LINE, cfg, runner)
