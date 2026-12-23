@@ -48,10 +48,18 @@ def run(sys, cfg: dict) -> list:
                 if not os.path.isdir(path):
                     out.append(mk("not_offered", "folder is missing"))
                     continue
+                if wt.get("prunable"):
+                    # git has lost this worktree's link; one such entry must not hide the repo's others
+                    out.append(mk("not_offered", "git lost track of it (prunable)"))
+                    continue
                 if g(sys, repo, "rev-list", "-n", "1", wt["head"], "--not", default).strip():
                     out.append(mk("not_offered", "not merged into %s" % default))
                     continue
-                status = g(sys, path, "status", "--porcelain", "--untracked-files=all").splitlines()
+                try:
+                    status = g(sys, path, "status", "--porcelain", "--untracked-files=all").splitlines()
+                except SysError:
+                    out.append(mk("not_offered", "could not read its files"))
+                    continue
                 if any(not s.startswith("??") for s in status):
                     out.append(mk("not_offered", "uncommitted changes"))
                     continue
@@ -64,7 +72,7 @@ def run(sys, cfg: dict) -> list:
                     continue
                 age = (now - used).total_seconds() / 86400.0
                 if age < days_old:
-                    out.append(mk("not_offered", "used %d days ago" % int(age), age))
+                    out.append(mk("not_offered", "used recently (%d days ago)" % int(age), age))
                     continue
                 if procs is None:
                     procs = [(p.pid, sys.cwd(p.pid)) for p in sys.ps()]

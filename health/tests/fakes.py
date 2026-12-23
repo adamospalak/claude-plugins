@@ -12,6 +12,7 @@ Set the public attributes, call the check, read the records:
   fail        {method name: SysError or message}; that method raises instead of answering
   stopped     pids passed to stop(), in order (nothing is signalled)
   git_calls   (repo, args) of every git() call
+  log_dirs    list of {name, path, bytes, newest (aware datetime)} returned by log_folders()
 """
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ class FakeSys:
         self.fail = {}
         self.stopped = []
         self.git_calls = []
+        self.log_dirs = []
 
     def _maybe_fail(self, name):
         if name in self.fail:
@@ -76,6 +78,10 @@ class FakeSys:
         if isinstance(out, Exception):
             raise out
         return out
+
+    def log_folders(self):
+        self._maybe_fail("log_folders")
+        return [dict(d) for d in self.log_dirs]
 
     def stop(self, pid):
         self._maybe_fail("stop")

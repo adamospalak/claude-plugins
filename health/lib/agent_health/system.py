@@ -140,6 +140,45 @@ class Sys:
     def git(self, repo: str, *args: str) -> str:
         return self._run("git " + " ".join(args[:2]), [self._bin("git"), "-C", repo] + list(args))
 
+    def log_folders(self) -> list:
+        """Each session log folder with total bytes and newest modified time. Stat only: no log is opened."""
+        base = self.claude_dir / "projects"
+        if not base.is_dir():
+            raise SysError("session log folder %s not found" % base)
+        rows = []
+        try:
+            tops = sorted(e.name for e in os.scandir(str(base)) if e.is_dir(follow_symlinks=False))
+        except OSError as e:
+            raise SysError("session log folder unreadable: %s" % e)
+        for name in tops:
+            total, newest = 0, 0.0
+            stack = [str(base / name)]
+            while stack:
+                d = stack.pop()
+                try:
+                    st = os.lstat(d)
+                    newest = max(newest, st.st_mtime)
+                    entries = list(os.scandir(d))
+                except FileNotFoundError:
+                    continue
+                except OSError as e:
+                    raise SysError("log folder %s unreadable: %s" % (name, e))
+                for ent in entries:
+                    try:
+                        if ent.is_dir(follow_symlinks=False):
+                            stack.append(ent.path)
+                            continue
+                        st = ent.stat(follow_symlinks=False)
+                    except FileNotFoundError:
+                        continue
+                    except OSError as e:
+                        raise SysError("log folder %s unreadable: %s" % (name, e))
+                    total += st.st_size
+                    newest = max(newest, st.st_mtime)
+            rows.append({"name": name, "path": str(base / name), "bytes": total,
+                         "newest": datetime.fromtimestamp(newest, tz=timezone.utc)})
+        return rows
+
     def stop(self, pid: int) -> None:
         try:
             os.kill(pid, signal.SIGTERM)

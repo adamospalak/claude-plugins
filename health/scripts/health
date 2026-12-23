@@ -6,11 +6,12 @@ Exit codes: 0 nothing to clean up, 1 something to clean up, 2 bad usage, 3 a che
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"))
 
 SUBCOMMANDS = (
     ("check", "run the checks and print the report"),
@@ -24,19 +25,97 @@ SUBCOMMANDS = (
 )
 
 
+class _Usage(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise _Usage(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="health", description="Subcommands: " +
-                                ", ".join(n for n, _ in SUBCOMMANDS))
+    p = _Parser(prog="health", description="Subcommands: " + ", ".join(n for n, _ in SUBCOMMANDS))
     sub = p.add_subparsers(dest="command", metavar="{" + ",".join(n for n, _ in SUBCOMMANDS) + "}")
     sub.required = True
     for name, text in SUBCOMMANDS:
-        sub.add_parser(name, help=text)
+        sp = sub.add_parser(name, help=text)
+        if name == "check":
+            sp.add_argument("--only", metavar="NAME")
+            g = sp.add_mutually_exclusive_group()
+            g.add_argument("--json", action="store_true")
+            g.add_argument("--line", action="store_true")
+            sp.add_argument("--details", action="store_true")
+            sp.add_argument("--sessions", metavar="F", help="JSON list of sessions from elsewhere, or - for stdin")
     return p
 
 
-def main(argv=None) -> int:
+def _read_sessions(arg):
+    try:
+        raw = sys.stdin.read() if arg == "-" else open(arg, encoding="utf-8").read()
+        data = json.loads(raw)
+    except (OSError, ValueError) as e:
+        raise _Usage("--sessions: %s" % e)
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise _Usage("--sessions: expected a JSON list of objects")
+    return data
+
+
+def cmd_check(args, machine, cfg) -> int:
+    from agent_health import report, settings
+    from agent_health.system import Sys
+    if args.only is not None and args.only not in report.CHECKS:
+        raise _Usage("no check named %r (see `health checks`)" % args.only)
+    extra = _read_sessions(args.sessions) if args.sessions else None
+    if cfg is None:
+        try:
+            cfg = settings.load()
+        except settings.SettingsError as e:
+            sys.stderr.write("health check: %s\n" % e)
+            return 3
+    if machine is None:
+        machine = Sys(paths=cfg.get("paths"), claude_dir=cfg.get("claude_dir"))
+    try:
+        last = report.logs_last(report.latest())
+    except (OSError, ValueError, KeyError, TypeError):
+        last = None
+    r = report.run_all(machine, cfg, only=args.only, extra=extra, last=last)
+    if args.only is None:
+        # kept in health's own folder, never in a watched repo: the next run compares against it and
+        # `health ask --report ID` points at it
+        try:
+            report.save(r)
+        except (OSError, ValueError) as e:
+            sys.stderr.write("health check: report not saved: %s\n" % e)
+    if args.json:
+        print(report.to_json(r))
+    elif args.line:
+        print(report.line(r, 0))
+    else:
+        sys.stdout.write(report.text(r, details=args.details))
+        if args.details:
+            print("Report %s" % r.id)
+    return report.exit_code(r)
+
+
+def cmd_checks() -> int:
+    from agent_health import report
+    from agent_health.model import GROUPS
+    for name in report.CHECKS:
+        print("%-10s %s" % (name, GROUPS[name]))
+    return 0
+
+
+def main(argv=None, machine=None, cfg=None) -> int:
     try:
         args = build_parser().parse_args(argv)
+        if args.command == "check":
+            return cmd_check(args, machine, cfg)
+        if args.command == "checks":
+            return cmd_checks()
+    except _Usage as e:
+        sys.stderr.write("health: %s\n" % e)
+        return 2
     except SystemExit as e:
         return int(e.code) if isinstance(e.code, int) else 2
     sys.stderr.write("health %s: not built yet\n" % args.command)

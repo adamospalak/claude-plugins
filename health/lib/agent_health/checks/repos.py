@@ -93,11 +93,11 @@ def last_used(sys, repo: str, ref_or_worktree: str) -> Optional[datetime]:
 
 
 def worktree_list(sys, repo: str) -> list:
-    """[{path, head, branch, locked}] from `git worktree list --porcelain`, main worktree first."""
+    """[{path, head, branch, locked, prunable}] from `git worktree list --porcelain`, main worktree first."""
     rows, cur = [], None
     for ln in g(sys, repo, "worktree", "list", "--porcelain").split("\n"):
         if ln.startswith("worktree "):
-            cur = {"path": ln[9:], "head": "", "branch": None, "locked": None}
+            cur = {"path": ln[9:], "head": "", "branch": None, "locked": None, "prunable": None}
             rows.append(cur)
         elif cur is not None:
             if ln.startswith("HEAD "):
@@ -106,6 +106,8 @@ def worktree_list(sys, repo: str) -> list:
                 cur["branch"] = ln[7:]
             elif ln == "locked" or ln.startswith("locked "):
                 cur["locked"] = ln[7:].strip() or "locked"
+            elif ln == "prunable" or ln.startswith("prunable "):
+                cur["prunable"] = ln[9:].strip() or "prunable"
     return rows
 
 

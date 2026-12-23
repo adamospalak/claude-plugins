@@ -122,6 +122,20 @@ class WorktreeTests(GitCase):
         self.assertEqual(f[0].kind, "not_offered")
         self.assertIn("age unknown", f[0].why)
 
+    def test_prunable_worktree_does_not_hide_the_others(self):
+        # Seen on a real Mac: a scratch worktree whose .git link is gone (git marks it prunable) made the
+        # whole repo "could not check". Removing the prunable branch in worktrees.py makes this fail.
+        lost = self.add_wt("lost")
+        os.unlink(os.path.join(lost, ".git"))  # the test's own temp folder
+        Path(lost, ".venv").mkdir()
+        good = self.add_wt("good", days=15)
+        fnd = worktrees.run(self.sys, self.cfg)
+        self.assertEqual([f.kind for f in fnd if f.kind == "unchecked"], [])
+        self.assertEqual([x.kind for x in self.by_path(fnd, good)], ["offer"])
+        lost_f = self.by_path(fnd, lost)
+        self.assertEqual(lost_f[0].kind, "not_offered")
+        self.assertIn("prunable", lost_f[0].why)
+
     def test_uncommitted_file_not_offered(self):
         p = self.add_wt("dirty")
         Path(p, "f.txt").write_text("changed\n")
