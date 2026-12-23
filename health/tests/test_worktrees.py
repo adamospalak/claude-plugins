@@ -69,6 +69,9 @@ class RecSys(Sys):
     def cwd(self, pid):
         return self.cwd_map.get(pid)
 
+    def all_cwds(self):
+        return dict(self.cwd_map)
+
 
 class GitCase(unittest.TestCase):
     def setUp(self):

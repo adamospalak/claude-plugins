@@ -60,6 +60,10 @@ class FakeSys:
     def cwd(self, pid):
         return self.cwds.get(pid)
 
+    def all_cwds(self):
+        self._maybe_fail("all_cwds")
+        return dict(self.cwds)
+
     def footprint(self, pid):
         return self.footprints.get(pid)
 

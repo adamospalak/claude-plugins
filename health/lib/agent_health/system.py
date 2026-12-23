@@ -92,6 +92,19 @@ class Sys:
                 return ln[1:]
         return None
 
+    def all_cwds(self) -> dict:
+        """{pid: folder} for this user's processes, from one lsof call (one call per pid takes seconds)."""
+        out = self._run("lsof cwd", [self._bin("lsof"), "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"], check=False)
+        found, pid = {}, None
+        for ln in out.splitlines():
+            if ln.startswith("p") and ln[1:].isdigit():
+                pid = int(ln[1:])
+            elif ln.startswith("n") and pid is not None:
+                found[pid] = ln[1:]
+        if not found:
+            raise SysError("lsof listed no working folders")
+        return found
+
     def footprint(self, pid: int):
         try:
             r = subprocess.run([self._bin("footprint"), "-p", str(pid)], stdout=subprocess.PIPE,

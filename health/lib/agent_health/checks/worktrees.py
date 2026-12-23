@@ -75,7 +75,7 @@ def run(sys, cfg: dict) -> list:
                     out.append(mk("not_offered", "used recently (%d days ago)" % int(age), age))
                     continue
                 if procs is None:
-                    procs = [(p.pid, sys.cwd(p.pid)) for p in sys.ps()]
+                    procs = list(sys.all_cwds().items())
                 if any(c and _under(c, path) for _, c in procs):
                     out.append(mk("not_offered", "a process is working inside", age))
                     continue
