@@ -6,6 +6,8 @@ Exit codes: 0 nothing to clean up, 1 something to clean up, 2 bad usage, 3 a che
 `clean`: 0 all done, 1 some skipped, 2 bad usage, 4 no valid pick.
 `mute KEY --why TEXT`: 0 muted, 1 no finding matches, 2 bad usage (no reason).
 `send`: 0 all sent or sending is off (it says why), 1 some still queued.
+`weekly`: the check's exit code; 3 when the run failed (it still notifies).
+`setup --print|--install|--update|--remove [--answers F]`: 0 done, 2 bad usage, 3 failed.
 """
 from __future__ import annotations
 
@@ -60,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
         elif name == "mute":
             sp.add_argument("key", metavar="KEY")
             sp.add_argument("--why", metavar="TEXT", default=None)
+        elif name == "setup":
+            g = sp.add_mutually_exclusive_group(required=True)
+            for flag in ("--print", "--install", "--update", "--remove"):
+                g.add_argument(flag, dest=flag[2:], action="store_true")
+            sp.add_argument("--answers", metavar="F", help="JSON object of setup answers, or - for stdin")
     return p
 
 
@@ -108,6 +115,13 @@ def cmd_check(args, machine, cfg) -> int:
         sys.stdout.write(report.text(r, details=args.details))
         if args.details:
             print("Report %s" % r.id)
+        from agent_health import setup
+        try:
+            old = setup.stale(cfg)
+        except (OSError, ValueError):
+            old = None
+        if old:
+            print(old)
     return report.exit_code(r)
 
 
@@ -229,6 +243,56 @@ def cmd_send(cfg) -> int:
     return 1 if left else 0
 
 
+def cmd_weekly(machine, cfg) -> int:
+    from agent_health import settings, weekly
+    from agent_health.system import Sys
+    if cfg is None:
+        try:
+            cfg = settings.load()
+        except settings.SettingsError as e:
+            sys.stderr.write("health weekly: %s\n" % e)
+            weekly.notify(weekly.FAIL_LINE, settings.defaults())
+            return 3
+    if machine is None:
+        machine = Sys(paths=cfg.get("paths"), claude_dir=cfg.get("claude_dir"))
+    return weekly.run(machine, cfg)
+
+
+def cmd_setup(args) -> int:
+    from agent_health import settings, setup
+    answers = None
+    if args.answers:
+        try:
+            if args.answers == "-":
+                raw = sys.stdin.read()
+            else:
+                with open(args.answers, encoding="utf-8") as f:
+                    raw = f.read()
+            answers = json.loads(raw)
+        except (OSError, ValueError) as e:
+            raise _Usage("--answers: %s" % e)
+        if not isinstance(answers, dict):
+            raise _Usage("--answers: expected a JSON object")
+    try:
+        if args.remove:
+            where = setup.remove()
+            print("unloaded; " + ("plist moved to %s" % where if where else "no plist was installed"))
+            return 0
+        if args.update:
+            print("updated; the job now runs %s" % setup.update())
+            return 0
+        p = setup.plan(answers if answers is not None else settings.load())
+        if args.print:
+            sys.stdout.write(setup.show(p))
+            return 0
+        print("installed %s" % setup.install(p))
+        print("A test notification was sent. Say whether it arrived; setup is not done until it did.")
+        return 0
+    except (setup.SetupError, settings.SettingsError, OSError) as e:
+        sys.stderr.write("health setup: %s\n" % e)
+        return 3
+
+
 def cmd_checks() -> int:
     from agent_health import report
     from agent_health.model import GROUPS
@@ -252,6 +316,10 @@ def main(argv=None, machine=None, cfg=None) -> int:
             return cmd_mute(args, cfg)
         if args.command == "send":
             return cmd_send(cfg)
+        if args.command == "weekly":
+            return cmd_weekly(machine, cfg)
+        if args.command == "setup":
+            return cmd_setup(args)
     except _Usage as e:
         sys.stderr.write("health: %s\n" % e)
         return 2
