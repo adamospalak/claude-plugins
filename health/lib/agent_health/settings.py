@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+
+class Busy(Exception):
+    """Another health run holds the lock."""
+
+
+class SettingsError(Exception):
+    """The settings file exists but cannot be read."""
+
+
+def defaults() -> dict:
+    return {
+        "watch": [], "archive": None, "hours_session": 72, "hours_orphan": 24, "days_old": 14,
+        "keep_branches": ["main", "master", "develop", "release/*"],
+        "private_folders": None, "private_words": None, "send_command": None, "notify_command": None,
+        "doctor": False, "when": "Mon 09:00", "paths": {},
+    }
+
+
+def home() -> Path:
+    env = os.environ.get("AGENT_HEALTH_HOME")
+    if env:
+        return Path(env)
+    return Path.home() / ".local" / "share" / "agent-health"
+
+
+def _file() -> Path:
+    return home() / "settings.json"
+
+
+def load() -> dict:
+    out = defaults()
+    path = _file()
+    if not path.exists():
+        return out
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise SettingsError("settings file %s is unreadable: %s" % (path, e))
+    if not isinstance(data, dict):
+        raise SettingsError("settings file %s is not an object" % path)
+    out.update(data)
+    return out
+
+
+def save(d: dict) -> None:
+    h = home()
+    h.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(h), prefix=".settings-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, str(_file()))
+
+
+@contextmanager
+def lock(wait_s: int = 60):
+    h = home()
+    h.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(h / "lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + wait_s
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise Busy("another health run holds the lock")
+                time.sleep(0.2)
+        try:
+            yield
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
