@@ -5,7 +5,7 @@ Plain progress bars for long jobs, with a step counter that reads a plan file.
 ## Install
 
 ```
-/plugin install operations --marketplace <owner>/<repo>
+/plugin install operations --marketplace adamospalak/claude-plugins
 ```
 
 ## Use

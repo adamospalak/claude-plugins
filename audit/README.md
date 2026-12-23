@@ -4,6 +4,12 @@ audit shows where your Claude Code usage and time went, grouped by task kind and
 It estimates what a launch of N agents will cost before you start it.
 It compares two versions of a plugin or skill, or a plugin against plain Claude Code.
 
+## Install
+
+```
+/plugin install audit --marketplace adamospalak/claude-plugins
+```
+
 ## Commands
 
 All three run through the CLI: `python3 <plugin>/scripts/audit <command>`. Inside Claude Code, the skills `usage`, `estimate` and `compare` run them for you.
