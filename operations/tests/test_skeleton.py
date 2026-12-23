@@ -15,7 +15,10 @@ class Skeleton(unittest.TestCase):
         self.assertEqual(m["version"], "0.1.0")
 
     def test_in_marketplace(self):
-        m = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text())
+        path = REPO / ".claude-plugin" / "marketplace.json"
+        if not path.exists():
+            self.skipTest("plugin copied out of its repo")
+        m = json.loads(path.read_text())
         names = {p["name"]: p["source"] for p in m["plugins"]}
         self.assertEqual(names.get("operations"), "./operations")
         self.assertEqual(names.get("health"), "./health")

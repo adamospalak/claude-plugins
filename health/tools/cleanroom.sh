@@ -84,11 +84,48 @@ git add README.md
 OLD="$(python3 -c 'import datetime as d; print((d.datetime.now()-d.timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%S"))')"
 GIT_COMMITTER_DATE="$OLD" GIT_AUTHOR_DATE="$OLD" git commit -qm init
 GIT_COMMITTER_DATE="$OLD" git worktree add -q -b planted-old "$ROOT/watch/planted-wt"
-( cd "$ROOT" && nohup python3 -m http.server 0 --bind 127.0.0.1 > "$ROOT/server.log" 2>&1 & echo $! > "$ROOT/server.pid" )
+( cd "$ROOT"; nohup python3 -m http.server 0 --bind 127.0.0.1 > "$ROOT/server.log" 2>&1 & )
 sleep 2
-SPID="$(cat "$ROOT/server.pid")"
-PPID_NOW="$(ps -o ppid= -p "$SPID" | tr -d ' ')"
-echo "planted server pid $SPID, parent $PPID_NOW"
+# A launcher (a waiting shell, or the /usr/bin/python3 shim) may sit between launchd and the server.
+# Stop those launchers, found by pid in this run's own fresh folder, so the server is left parentless:
+# the state the check looks for. Then record every server pid so Step 8 stops exactly those.
+REAL_ROOT="$(cd "$ROOT" && pwd -P)"
+SPIDS="$(python3 - "$REAL_ROOT" <<'PY'
+import os, signal, subprocess, sys, time
+root = sys.argv[1]
+
+def mine():
+    out = subprocess.run(["lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"],
+                         stdout=subprocess.PIPE, universal_newlines=True).stdout
+    pid, found = None, {}
+    for ln in out.splitlines():
+        if ln.startswith("p"):
+            pid = int(ln[1:])
+        elif ln.startswith("n") and ln[1:] == root and pid is not None and pid != os.getpid():
+            row = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pid)], stdout=subprocess.PIPE,
+                                 universal_newlines=True).stdout.strip()
+            if row:
+                ppid, cmd = row.split(None, 1)
+                found[pid] = (int(ppid), cmd)
+    return found
+
+procs = mine()
+servers = [p for p, (pp, c) in procs.items() if "http.server" in c and not any(q != p and procs[q][0] == p for q in procs)]
+for p in servers:
+    pp = procs[p][0]
+    if pp != 1 and pp in procs:
+        os.kill(pp, signal.SIGTERM)  # the launcher in our own folder, never the server
+time.sleep(1)
+print(" ".join(str(p) for p in servers))
+PY
+)"
+SPID=""
+for p in $SPIDS; do
+  if [ -z "$SPID" ] && [ "$(ps -o ppid= -p "$p" | tr -d ' ')" = "1" ]; then SPID="$p"; fi
+done
+PPID_NOW="none"
+if [ -n "$SPID" ]; then PPID_NOW="$(ps -o ppid= -p "$SPID" | tr -d ' ')"; fi
+echo "planted server processes: $SPIDS; parentless one $SPID, parent $PPID_NOW"
 python3 - "$ROOT" <<'PY'
 import json, os, sys
 root = sys.argv[1]
@@ -127,7 +164,7 @@ set +e
 CLAUDE_CODE_SESSION_ID="cleanroom-session" $H clean --report "$RID" --groups worktrees,orphans > "$ROOT/clean.txt" 2>&1; rc=$?
 set -e
 cat "$ROOT/clean.txt"
-if [ "$rc" -eq 4 ] && [ -d "$ROOT/watch/planted-wt" ] && kill -0 "$SPID" 2>/dev/null; then
+if [ "$rc" -eq 4 ] && [ -d "$ROOT/watch/planted-wt" ] && [ -n "$SPID" ] && kill -0 "$SPID" 2>/dev/null; then
   pass "clean exits 4 with no pick and touches nothing"
 else
   fail "clean exits 4 with no pick and touches nothing (exit $rc)"
@@ -168,10 +205,12 @@ else
   fail "both plugins load (exit $rc)"
 fi
 
-echo "== Step 8: stop the planted server (its pid only) =="
-kill -TERM "$SPID" 2>/dev/null || true
+echo "== Step 8: stop the planted server processes (their pids only) =="
+for p in $SPIDS; do kill -TERM "$p" 2>/dev/null || true; done
 sleep 1
-if kill -0 "$SPID" 2>/dev/null; then fail "planted server stopped"; else pass "planted server stopped"; fi
+left=""
+for p in $SPIDS; do kill -0 "$p" 2>/dev/null && left="$left $p"; done
+if [ -z "$SPIDS" ]; then fail "planted server found"; elif [ -n "$left" ]; then fail "planted server stopped (still running:$left)"; else pass "planted server stopped ($SPIDS)"; fi
 
 echo
 echo "temp folder kept: $ROOT"
