@@ -121,8 +121,22 @@ def weeks_waiting(r) -> int:
     return n
 
 
+BUSY_LINE = "health: a cleanup was running, so this week's check stopped. It runs again next week."
+
+
 def run(sys, cfg: dict, runner: Optional[Callable] = None) -> int:
-    """One weekly run. Returns the check's exit code; 3 when the run itself failed."""
+    """One weekly run, under the same lock as a cleanup: it waits up to 60 s for one to finish, then says so
+    and stops. Returns the check's exit code; 3 when the run itself failed or could not start."""
+    try:
+        with settings.lock(cfg.get("lock_wait_s", 60)):
+            return _run(sys, cfg, runner)
+    except settings.Busy:
+        print("health weekly: %s" % BUSY_LINE)
+        notify(BUSY_LINE, cfg, runner)
+        return 3
+
+
+def _run(sys, cfg: dict, runner: Optional[Callable] = None) -> int:
     try:
         r = report.run_all(sys, cfg)
         report.save(r)

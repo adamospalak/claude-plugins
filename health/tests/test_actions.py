@@ -200,9 +200,14 @@ class ServerStop(StopCase):
     def test_lock_held_gives_busy_and_nothing_done(self):
         f = self.server()
         self.cfg["lock_wait_s"] = 0
-        with settings.lock():
-            with self.assertRaises(settings.Busy):
-                actions.do(self.sys, self.cfg, f)
+        lib = str(Path(__file__).resolve().parents[1] / "lib")
+        code = ("import sys, time; sys.path.insert(0, %r); from agent_health import settings\n"
+                "with settings.lock(0):\n    print('held', flush=True); time.sleep(1.5)\n") % lib
+        holder = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, universal_newlines=True)
+        self.addCleanup(holder.wait)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        with self.assertRaises(settings.Busy):
+            actions.do(self.sys, self.cfg, f)
         self.assertEqual(self.sys.stopped, [])
         self.assertTrue(self.alive())
 

@@ -242,3 +242,24 @@ class WeeksWaiting(WeeklyBase):
         weekly.weeks_waiting(self._r(2))
         with mock.patch.object(store, "records_all", lambda: [{"time": "2026-01-02T12:00:00Z", "body": {"state": "cleaned"}}]):
             self.assertEqual(weekly.weeks_waiting(self._r(3)), 1)
+
+
+class WeeklyWaitsForCleanup(WeeklyBase):
+    """Review Focus 5: the weekly job fires while a cleanup runs. It waits on the lock, then says so and stops."""
+
+    def test_busy_lock_stops_the_weekly_run_and_says_so(self):
+        # Removing the settings.lock around weekly._run makes this fail.
+        import subprocess
+        import sys as _sys
+        from agent_health import weekly
+        lib = str(Path(__file__).resolve().parents[1] / "lib")
+        code = ("import sys, time; sys.path.insert(0, %r); from agent_health import settings\n"
+                "with settings.lock(0):\n    print('held', flush=True); time.sleep(1.5)\n") % lib
+        holder = subprocess.Popen([_sys.executable, "-c", code], stdout=subprocess.PIPE, universal_newlines=True)
+        self.addCleanup(holder.wait)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        run = FakeRun()
+        rc = weekly.run(FakeSys(), self.cfg(lock_wait_s=0, doctor=False), runner=run)
+        self.assertEqual(rc, 3)
+        self.assertEqual(run.notes(), [weekly.BUSY_LINE])
+        self.assertFalse((self.home / "reports").exists() and any((self.home / "reports").iterdir()))

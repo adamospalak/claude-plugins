@@ -21,7 +21,7 @@ class Count(NamedTuple):
 
 FENCE = re.compile(r"^\s*(```|~~~)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-BOX = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s+(.*)$")
+BOX = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s+(.*)$")  # bullets and numbered lists
 STRUCK = re.compile(r"~~.+~~")
 
 

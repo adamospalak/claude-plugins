@@ -24,14 +24,22 @@ def find(cfg: dict):
             findings.append(Finding("repos", "repos:" + root, "unchecked", "Watched folder not found",
                                     why="could not run: %s is missing or unreadable" % root, path=root))
             continue
-        _walk(root, 0, repos, seen)
+        unreadable = []
+        _walk(root, 0, repos, seen, unreadable)
+        for u in unreadable:
+            # a folder we cannot list may hold repos: say so, never report it as nothing to clean up
+            findings.append(Finding("repos", "repos:" + u, "unchecked", "Watched folder not readable",
+                                    why="could not run: %s cannot be listed (permissions, or no Files and "
+                                        "Folders access for this program)" % u, path=u))
     return repos, findings
 
 
-def _walk(folder: str, depth: int, out: list, seen: set) -> None:
+def _walk(folder: str, depth: int, out: list, seen: set, unreadable: list = None) -> None:
     try:
         names = sorted(os.listdir(folder))
     except OSError:
+        if unreadable is not None:
+            unreadable.append(folder)
         return
     if os.path.isdir(os.path.join(folder, ".git")) and not os.path.islink(os.path.join(folder, ".git")):
         if folder not in seen:
@@ -44,7 +52,7 @@ def _walk(folder: str, depth: int, out: list, seen: set) -> None:
             continue
         p = os.path.join(folder, n)
         if os.path.isdir(p) and not os.path.islink(p):
-            _walk(p, depth + 1, out, seen)
+            _walk(p, depth + 1, out, seen, unreadable)
 
 
 def g(sys, repo: str, *args: str) -> str:

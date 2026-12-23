@@ -147,5 +147,13 @@ class CountCli(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
 
 
+
+class NumberedBoxes(unittest.TestCase):
+    def test_numbered_list_boxes_count(self):
+        # Review RV2 finding 4: `1. [ ]` boxes were not counted.
+        import count as count_mod
+        c = count_mod.count("# P\n\n## A\n- [x] one\n1. [ ] ordered step\n2) [X] another\n- [ ] three\n")
+        self.assertEqual((c.done, c.total), (2, 4))
+
 if __name__ == "__main__":
     unittest.main()

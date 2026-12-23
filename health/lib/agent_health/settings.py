@@ -62,8 +62,21 @@ def save(d: dict) -> None:
     os.replace(tmp, str(_file()))
 
 
+_HELD = {}  # lock file path -> depth, for this process: a clean run holds it once, its items nest inside
+
+
 @contextmanager
 def lock(wait_s: int = 60):
+    """One health run at a time on this Mac. A second run waits up to wait_s, then raises Busy.
+    Re-entrant within one process, so `clean` holds it for the whole run and each item's own guard nests."""
+    path = str(home() / "lock")
+    if _HELD.get(path):
+        _HELD[path] += 1
+        try:
+            yield
+        finally:
+            _HELD[path] -= 1
+        return
     h = home()
     h.mkdir(parents=True, exist_ok=True)
     fd = os.open(str(h / "lock"), os.O_RDWR | os.O_CREAT, 0o600)
@@ -77,9 +90,11 @@ def lock(wait_s: int = 60):
                 if time.monotonic() >= deadline:
                     raise Busy("another health run holds the lock")
                 time.sleep(0.2)
+        _HELD[path] = 1
         try:
             yield
         finally:
+            _HELD[path] = 0
             fcntl.flock(fd, fcntl.LOCK_UN)
     finally:
         os.close(fd)

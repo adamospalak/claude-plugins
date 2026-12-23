@@ -50,6 +50,32 @@ class ReposTests(unittest.TestCase):
         self.assertEqual([f.kind for f in fnd], ["unchecked"])
         self.assertEqual(fnd[0].path, gone)
 
+    def test_unreadable_watched_folder_is_unchecked_not_clean(self):
+        # A folder that exists but cannot be listed (permissions, or a LaunchAgent with no Files and Folders
+        # access) once read as nothing to clean up. Removing the unreadable list in repos.find makes this fail.
+        locked = os.path.join(self.root, "locked")
+        os.makedirs(os.path.join(locked, "inner"))
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, 0o755)
+        if os.access(locked, os.R_OK):
+            self.skipTest("running as a user that can read every folder")
+        found, fnd = repos.find({"watch": [locked]})
+        self.assertEqual(found, [])
+        self.assertEqual([f.kind for f in fnd], ["unchecked"])
+        self.assertIn("cannot be listed", fnd[0].why)
+
+    def test_unreadable_folder_below_a_watched_one_is_unchecked(self):
+        self.mk("ok", ".git")
+        sub = os.path.join(self.root, "sub")
+        os.makedirs(sub)
+        os.chmod(sub, 0)
+        self.addCleanup(os.chmod, sub, 0o755)
+        if os.access(sub, os.R_OK):
+            self.skipTest("running as a user that can read every folder")
+        found, fnd = repos.find({"watch": [self.root]})
+        self.assertEqual(len(found), 1)
+        self.assertEqual([(f.kind, f.path) for f in fnd], [("unchecked", sub)])
+
     def test_odd_names_found_with_exact_path(self):
         names = ["my tree", "it's", "\u00e9t\u00e9"]
         for n in names:

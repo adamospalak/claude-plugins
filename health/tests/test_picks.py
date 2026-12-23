@@ -229,6 +229,21 @@ class CleanTest(Home):
         self.assertEqual(seen, ["sessions:s1", "worktrees:w1", "worktrees:w2"])
         self.assertIn("undo sessions:s1", self.out)
 
+    def test_whole_run_holds_one_lock(self):
+        # Review Focus 5: a run takes the lock once, so a weekly check cannot slip in between its items.
+        # Removing `with settings.lock(...)` around _clean_items in scripts/health makes this fail.
+        from agent_health import settings
+        self.pick({"Which should I stop?": "Quiet sessions (2)"})
+        held = []
+
+        def fake_do(machine, cfg, f):
+            held.append(bool(settings._HELD.get(str(settings.home() / "lock"))))
+            return actions.Result(f.key, True, "done", "")
+
+        with mock.patch.object(actions, "do", fake_do):
+            self.assertEqual(self.clean("--groups", "sessions"), 0)
+        self.assertEqual(held, [True, True])
+
     def test_a_skip_exits_1(self):
         self.pick({"Which should I stop?": "Old servers (1)"})
         with mock.patch.object(actions, "do", lambda m, c, f: actions.Result(f.key, False, "already gone", "")):

@@ -184,7 +184,18 @@ def cmd_clean(args, machine, cfg) -> int:
     if pid.isdigit():
         run_cfg["me"] = int(pid)
     skipped = 0
-    for f in picks.select(r, groups, args.except_keys):
+    try:
+        with settings.lock(run_cfg.get("lock_wait_s", 60)):  # one lock for the whole run, not per item
+            return _clean_items(machine, run_cfg, cfg, picks.select(r, groups, args.except_keys))
+    except settings.Busy as e:
+        print("stopped: %s; nothing was done" % e)
+        return 1
+
+
+def _clean_items(machine, run_cfg, cfg, items) -> int:
+    from agent_health import actions, settings, store
+    skipped = 0
+    for f in items:
         try:
             res = actions.do(machine, run_cfg, f)
         except settings.Busy as e:
