@@ -53,8 +53,22 @@ def run_all(machine, cfg: dict, only: Optional[str] = None, extra: Optional[list
                                     why="could not run: %s: %s" % (type(e).__name__, e)))
             continue
         findings.extend(got)
+    findings = _apply_mutes(findings)
     at = machine.now()
     return Report(at.strftime("%Y%m%dT%H%M%SZ"), at.isoformat(), findings)
+
+
+def _apply_mutes(findings: list) -> list:
+    """A muted item is never offered: it shows as one number on the Not offered line (DESIGN 6)."""
+    try:
+        from . import store
+        muted = store.muted_keys()
+    except Exception:  # unreadable records must not hide the report; nothing is muted then
+        return findings
+    for f in findings:
+        if f.kind == "offer" and f.key in muted:
+            f.kind, f.why = "not_offered", "muted"
+    return findings
 
 
 def _offers(r):

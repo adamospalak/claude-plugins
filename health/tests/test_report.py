@@ -253,6 +253,22 @@ class CliTests(unittest.TestCase):
         line = [ln for ln in report.text(r).splitlines() if ln.startswith("Not offered")][0]
         self.assertEqual(line, "Not offered  3 worktrees (2 not merged into main, 1 used recently)")
 
+    def test_muted_item_leaves_the_count(self):
+        # Removing `findings = _apply_mutes(findings)` in report.run_all makes this fail.
+        from agent_health import store
+        cli = load_cli()
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, {"AGENT_HEALTH_HOME": t}):
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                cli.main(["check", "--json"], machine=orphan_world(), cfg=cfg_for(t))
+            first = [f for f in json.loads(out.getvalue())["findings"] if f["kind"] == "offer"]
+            target = [f for f in first if f["check"] == "orphans"][0]
+            self.assertTrue(store.mute(target["key"], "leave it running", cfg_for(t)))
+            with redirect_stdout(io.StringIO()) as out2, redirect_stderr(io.StringIO()):
+                cli.main(["check", "--json"], machine=orphan_world(), cfg=cfg_for(t))
+            after = {f["key"]: f for f in json.loads(out2.getvalue())["findings"]}
+            self.assertEqual(after[target["key"]]["kind"], "not_offered")
+            self.assertEqual(after[target["key"]]["why"], "muted")
+
     def test_json_output_parses(self):
         code, out, _ = self.go(["check", "--json"])
         self.assertEqual(code, 1)

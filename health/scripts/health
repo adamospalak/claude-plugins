@@ -4,6 +4,8 @@
 Exit codes: 0 nothing to clean up, 1 something to clean up, 2 bad usage, 3 a check could not run.
 `ask`: 0 printed, 1 nothing to ask, 2 bad usage, 4 no session to bind a pick to.
 `clean`: 0 all done, 1 some skipped, 2 bad usage, 4 no valid pick.
+`mute KEY --why TEXT`: 0 muted, 1 no finding matches, 2 bad usage (no reason).
+`send`: 0 all sent or sending is off (it says why), 1 some still queued.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ SUBCOMMANDS = (
     ("mute", "stop offering an item"),
     ("setup", "set up the weekly run"),
     ("weekly", "the weekly run"),
-    ("send", "send the weekly line"),
+    ("send", "send queued finding records to the send command"),
 )
 
 
@@ -55,6 +57,9 @@ def build_parser() -> argparse.ArgumentParser:
             sp.add_argument("--report", metavar="ID", required=True)
             sp.add_argument("--groups", metavar="A,B", required=True)
             sp.add_argument("--except", dest="except_keys", metavar="KEY", action="append", default=[])
+        elif name == "mute":
+            sp.add_argument("key", metavar="KEY")
+            sp.add_argument("--why", metavar="TEXT", default=None)
     return p
 
 
@@ -134,7 +139,7 @@ def cmd_ask(args) -> int:
 
 
 def cmd_clean(args, machine, cfg) -> int:
-    from agent_health import actions, picks, settings
+    from agent_health import actions, picks, settings, store
     from agent_health.model import GROUPS
     from agent_health.system import Sys
     groups = [g.strip() for g in args.groups.split(",") if g.strip()]
@@ -172,12 +177,56 @@ def cmd_clean(args, machine, cfg) -> int:
             break
         if res.done:
             print("done %s: %s" % (res.key, res.why))
+            try:
+                store.cleaned(res, f, cfg)
+            except Exception as e:  # the cleanup stands; only its record is missing
+                sys.stderr.write("health clean: record not written for %s: %s\n" % (res.key, e))
             if res.undo:
                 print("  undo: %s" % res.undo)
         else:
             skipped += 1
             print("skipped %s: %s" % (res.key, res.why))
     return 1 if skipped else 0
+
+
+def _cfg(cfg, name):
+    from agent_health import settings
+    if cfg is not None:
+        return cfg
+    try:
+        return settings.load()
+    except settings.SettingsError as e:
+        sys.stderr.write("health %s: %s\n" % (name, e))
+        return None
+
+
+def cmd_mute(args, cfg) -> int:
+    from agent_health import store
+    if not args.why or not args.why.strip():
+        raise _Usage("mute needs a reason: health mute KEY --why TEXT")
+    cfg = _cfg(cfg, "mute")
+    if cfg is None:
+        return 2
+    if store.mute(args.key, args.why, cfg):
+        print("muted %s: %s" % (args.key, args.why.strip()))
+        return 0
+    print("no finding matches %s; nothing muted" % args.key)
+    return 1
+
+
+def cmd_send(cfg) -> int:
+    from agent_health import store
+    cfg = _cfg(cfg, "send")
+    if cfg is None:
+        return 2
+    why = store.send_blocked(cfg)
+    if why:
+        print("health send: %s" % why)
+        return 0
+    n = store.send(cfg)
+    left = store.queued()
+    print("sent %d record%s, %d still queued" % (n, "" if n == 1 else "s", left))
+    return 1 if left else 0
 
 
 def cmd_checks() -> int:
@@ -199,6 +248,10 @@ def main(argv=None, machine=None, cfg=None) -> int:
             return cmd_ask(args)
         if args.command == "clean":
             return cmd_clean(args, machine, cfg)
+        if args.command == "mute":
+            return cmd_mute(args, cfg)
+        if args.command == "send":
+            return cmd_send(cfg)
     except _Usage as e:
         sys.stderr.write("health: %s\n" % e)
         return 2
