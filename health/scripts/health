@@ -2,6 +2,8 @@
 """health: find what is worth tidying and clean up only what was picked.
 
 Exit codes: 0 nothing to clean up, 1 something to clean up, 2 bad usage, 3 a check could not run.
+`ask`: 0 printed, 1 nothing to ask, 2 bad usage, 4 no session to bind a pick to.
+`clean`: 0 all done, 1 some skipped, 2 bad usage, 4 no valid pick.
 """
 from __future__ import annotations
 
@@ -47,6 +49,12 @@ def build_parser() -> argparse.ArgumentParser:
             g.add_argument("--line", action="store_true")
             sp.add_argument("--details", action="store_true")
             sp.add_argument("--sessions", metavar="F", help="JSON list of sessions from elsewhere, or - for stdin")
+        elif name == "ask":
+            sp.add_argument("--report", metavar="ID", required=True)
+        elif name == "clean":
+            sp.add_argument("--report", metavar="ID", required=True)
+            sp.add_argument("--groups", metavar="A,B", required=True)
+            sp.add_argument("--except", dest="except_keys", metavar="KEY", action="append", default=[])
     return p
 
 
@@ -98,6 +106,80 @@ def cmd_check(args, machine, cfg) -> int:
     return report.exit_code(r)
 
 
+def _load_report(rid):
+    from agent_health import report
+    try:
+        return report.load(rid)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise _Usage("no saved report %r: %s" % (rid, e))
+
+
+def cmd_ask(args) -> int:
+    from datetime import datetime, timezone
+    from agent_health import picks
+    r = _load_report(args.report)
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        sys.stderr.write("health ask: CLAUDE_CODE_SESSION_ID is unset, so no pick could be recorded\n")
+        return 4
+    try:
+        out = picks.ask(r, session, datetime.now(timezone.utc))
+    except picks.NothingToAsk as e:
+        sys.stderr.write("health ask: %s\n" % e)
+        return 1
+    except ValueError as e:
+        raise _Usage(str(e))
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def cmd_clean(args, machine, cfg) -> int:
+    from agent_health import actions, picks, settings
+    from agent_health.model import GROUPS
+    from agent_health.system import Sys
+    groups = [g.strip() for g in args.groups.split(",") if g.strip()]
+    if not groups or any(g not in GROUPS for g in groups):
+        raise _Usage("--groups takes names from: %s" % ",".join(GROUPS))
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        sys.stderr.write("health clean: no valid pick: CLAUDE_CODE_SESSION_ID is unset; a headless run cannot clean\n")
+        return 4
+    r = _load_report(args.report)
+    if cfg is None:
+        try:
+            cfg = settings.load()
+        except settings.SettingsError as e:
+            sys.stderr.write("health clean: %s\n" % e)
+            return 2
+    if machine is None:
+        machine = Sys(paths=cfg.get("paths"), claude_dir=cfg.get("claude_dir"))
+    try:
+        picks.validate(session, r.id, groups, machine.now(), int(cfg.get("minutes_pick", picks.MINUTES)))
+    except picks.NoPick as e:
+        sys.stderr.write("health clean: no valid pick: %s\n" % e)
+        return 4
+    run_cfg = dict(cfg, run_id=r.id)
+    pid = os.environ.get("CLAUDE_PID", "")
+    if pid.isdigit():
+        run_cfg["me"] = int(pid)
+    skipped = 0
+    for f in picks.select(r, groups, args.except_keys):
+        try:
+            res = actions.do(machine, run_cfg, f)
+        except settings.Busy as e:
+            print("stopped: %s; nothing more was done" % e)
+            skipped += 1
+            break
+        if res.done:
+            print("done %s: %s" % (res.key, res.why))
+            if res.undo:
+                print("  undo: %s" % res.undo)
+        else:
+            skipped += 1
+            print("skipped %s: %s" % (res.key, res.why))
+    return 1 if skipped else 0
+
+
 def cmd_checks() -> int:
     from agent_health import report
     from agent_health.model import GROUPS
@@ -113,6 +195,10 @@ def main(argv=None, machine=None, cfg=None) -> int:
             return cmd_check(args, machine, cfg)
         if args.command == "checks":
             return cmd_checks()
+        if args.command == "ask":
+            return cmd_ask(args)
+        if args.command == "clean":
+            return cmd_clean(args, machine, cfg)
     except _Usage as e:
         sys.stderr.write("health: %s\n" % e)
         return 2
