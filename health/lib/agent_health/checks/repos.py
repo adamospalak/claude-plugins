@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timezone
 from typing import Optional
 
+from .. import settings
 from ..model import Finding
 from ..system import SysError
 
@@ -19,13 +20,16 @@ def find(cfg: dict):
     A watched folder that is missing gives an `unchecked` finding, never silence."""
     repos, findings = [], []
     seen = set()
+    skip = {settings.folder_id(r) for r in settings.skip_list(cfg)} - {None}
     for root in cfg.get("watch") or []:
+        if settings.ignored(cfg, root):
+            continue
         if not os.path.isdir(root):
             findings.append(Finding("repos", "repos:" + root, "unchecked", "Watched folder not found",
                                     why="could not run: %s is missing or unreadable" % root, path=root))
             continue
         unreadable = []
-        _walk(root, 0, repos, seen, unreadable)
+        _walk(root, 0, repos, seen, unreadable, skip)
         for u in unreadable:
             # a folder we cannot list may hold repos: say so, never report it as nothing to clean up
             findings.append(Finding("repos", "repos:" + u, "unchecked", "Watched folder not readable",
@@ -34,12 +38,11 @@ def find(cfg: dict):
     return repos, findings
 
 
-def _walk(folder: str, depth: int, out: list, seen: set, unreadable: list = None) -> None:
+def _walk(folder: str, depth: int, out: list, seen: set, unreadable: list, skip: set) -> None:
     try:
         names = sorted(os.listdir(folder))
     except OSError:
-        if unreadable is not None:
-            unreadable.append(folder)
+        unreadable.append(folder)
         return
     if os.path.isdir(os.path.join(folder, ".git")) and not os.path.islink(os.path.join(folder, ".git")):
         if folder not in seen:
@@ -51,8 +54,10 @@ def _walk(folder: str, depth: int, out: list, seen: set, unreadable: list = None
         if n in SKIP:
             continue
         p = os.path.join(folder, n)
+        if skip and settings.folder_id(p) in skip:
+            continue
         if os.path.isdir(p) and not os.path.islink(p):
-            _walk(p, depth + 1, out, seen, unreadable)
+            _walk(p, depth + 1, out, seen, unreadable, skip)
 
 
 def g(sys, repo: str, *args: str) -> str:

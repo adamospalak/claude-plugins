@@ -10,7 +10,7 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parents[1]
 REPO = PLUGIN.parent
 CLI = PLUGIN / "scripts" / "health"
-SUBS = ["check", "checks", "ask", "clean", "mute", "setup", "weekly", "send"]
+SUBS = ["check", "checks", "ask", "clean", "mute", "setup", "weekly", "send", "history", "demo"]
 BANNED = [r"\brm\b", r"shutil\.rmtree", r"os\.remove", r"os\.unlink", r"git worktree prune",
           r"git worktree remove", r"kill -9", r"SIGKILL", r"killpg", r"pkill", r"killall"]
 

@@ -120,9 +120,23 @@ class SetupSkill(SkillBase):
         self.assertIn("setup --remove", self.body)
 
 
+    def test_changing_one_setting_and_updating_are_covered(self):
+        self.assertIn('"update health"', self.fm["description"])
+        self.assertIn("setup --update", self.body)
+        self.assertIn("Folders inside those to skip", self.body)
+
+
+class HistorySkill(SkillBase):
+    name = "history"
+
+    def test_undo_only_after_a_yes(self):
+        self.assertIn("scripts/health history", self.body)
+        self.assertRegex(self.body, r"(?i)only after a yes")
+
+
 class AllSkills(unittest.TestCase):
-    def test_three_skills_exist(self):
-        for n in ("check", "clean", "setup"):
+    def test_every_skill_exists(self):
+        for n in ("check", "clean", "setup", "history"):
             self.assertTrue((SK / n / "SKILL.md").is_file(), n)
 
     def test_no_banned_terms_or_em_dashes(self):
@@ -143,6 +157,16 @@ class Readme(unittest.TestCase):
         for word in ("What it finds", "never", "undo", "setup --remove", "before uninstalling",
                      "plain text", "determined program"):
             self.assertIn(word, self.t)
+
+    def test_public_text_is_ready(self):
+        self.assertIn("/plugin install health --marketplace adamospalak/claude-plugins", self.t)
+        for p in [PLUGIN / "README.md"] + list(SK.glob("*/SKILL.md")) + list((PLUGIN / "lib").rglob("*.py")):
+            self.assertIsNone(re.search(r"\b(he|him|his)\b", read(p)), str(p))
+
+    def test_changelog_names_this_version(self):
+        import json
+        v = json.loads(read(PLUGIN / ".claude-plugin" / "plugin.json"))["version"]
+        self.assertIn("## %s" % v, read(PLUGIN / "CHANGELOG.md"))
 
     def test_built_ins_table(self):
         for word in ("/doctor", "claude doctor", "/skill-doctor", "claude agents", "/usage", "/insights",

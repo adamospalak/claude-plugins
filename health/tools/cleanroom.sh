@@ -74,6 +74,7 @@ done
 
 echo "== Step 3: plant one old merged worktree and one parentless dev server =="
 REPO="$ROOT/watch/repo"
+mkdir -p "$ROOT/watch/skipped"
 mkdir -p "$REPO"
 cd "$REPO"
 git init -q -b main
@@ -84,6 +85,9 @@ git add README.md
 OLD="$(python3 -c 'import datetime as d; print((d.datetime.now()-d.timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%S"))')"
 GIT_COMMITTER_DATE="$OLD" GIT_AUTHOR_DATE="$OLD" git commit -qm init
 GIT_COMMITTER_DATE="$OLD" git worktree add -q -b planted-old "$ROOT/watch/planted-wt"
+git init -q -b main "$ROOT/watch/skipped/repo2"
+GIT_COMMITTER_DATE="$OLD" git -C "$ROOT/watch/skipped/repo2" -c user.name=cleanroom -c user.email=cleanroom@example.invalid commit -q --allow-empty -m init
+GIT_COMMITTER_DATE="$OLD" git -C "$ROOT/watch/skipped/repo2" worktree add -q -b skipped-old "$ROOT/watch/skipped/skipped-wt"
 ( cd "$ROOT"; nohup python3 -m http.server 0 --bind 127.0.0.1 > "$ROOT/server.log" 2>&1 & )
 sleep 2
 # A launcher (a waiting shell, or the /usr/bin/python3 shim) may sit between launchd and the server.
@@ -130,7 +134,8 @@ python3 - "$ROOT" <<'PY'
 import json, os, sys
 root = sys.argv[1]
 home = os.environ["AGENT_HEALTH_HOME"]
-s = {"watch": [os.path.join(root, "watch")], "archive": os.path.join(root, "archive"), "hours_orphan": 0}
+s = {"watch": [os.path.join(root, "watch")], "archive": os.path.join(root, "archive"), "hours_orphan": 0,
+     "ignore": [os.path.join(root, "watch", "skipped")]}
 open(os.path.join(home, "settings.json"), "w").write(json.dumps(s))
 PY
 
@@ -155,9 +160,15 @@ ok = any(f["check"] == "orphans" and f["kind"] == "offer" and f["item"].get("pid
 sys.exit(0 if ok else 1)
 PY
 then pass "planted orphan server is offered"; else fail "planted orphan server is offered (parent $PPID_NOW)"; fi
+if grep -q "skipped-wt" "$ROOT/check.json"; then fail "a skipped folder stays out"; else pass "a skipped folder stays out"; fi
 LINE="$($H check --line || true)"
 echo "$LINE"
 case "$LINE" in *"$ROOT"*|*planted*) fail "--line carries no name or path" ;; *) pass "--line carries no name or path" ;; esac
+
+echo "== Step 4b: demo touches nothing; setup --print names the archive folder =="
+DEMO_HOME="$ROOT/demo-home"
+if AGENT_HEALTH_HOME="$DEMO_HOME" $H demo | grep -q "^DEMO" && [ ! -e "$DEMO_HOME" ]; then pass "demo prints and writes nothing"; else fail "demo prints and writes nothing"; fi
+if $H setup --print | grep -q "^Create the archive folder: "; then pass "setup --print names the archive folder"; else fail "setup --print names the archive folder"; fi
 
 echo "== Step 5: clean refuses with no pick =="
 set +e

@@ -19,10 +19,10 @@ class SettingsError(Exception):
 
 def defaults() -> dict:
     return {
-        "watch": [], "archive": None, "hours_session": 72, "hours_orphan": 24, "days_old": 14,
+        "watch": [], "ignore": [], "archive": None, "hours_session": 72, "hours_orphan": 24, "days_old": 14,
         "keep_branches": ["main", "master", "develop", "release/*"],
         "private_folders": None, "private_words": None, "send_command": None, "notify_command": None,
-        "doctor": False, "when": "Mon 09:00", "paths": {},
+        "doctor": False, "when": "Mon 09:00", "paths": {}, "plugin_id": None,
     }
 
 
@@ -31,6 +31,41 @@ def home() -> Path:
     if env:
         return Path(env)
     return Path.home() / ".local" / "share" / "agent-health"
+
+
+def skip_list(cfg: dict) -> list:
+    """The folders the user skips. One folder written as plain text counts as one folder."""
+    v = cfg.get("ignore") or []
+    return [os.path.expanduser(r) for r in ([v] if isinstance(v, str) else v) if isinstance(r, str) and r.strip()]
+
+
+def folder_id(path):
+    """(disk, file number) of a folder, or None. The same folder has one id however its name is typed."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
+def ignored(cfg: dict, path) -> bool:
+    """True when `path` is a folder the user skips, or inside one."""
+    roots = skip_list(cfg)
+    if not roots or not isinstance(path, str) or not path:
+        return False
+    real = os.path.realpath(path)
+    for r in roots:
+        r = os.path.realpath(r)
+        if real == r or real.startswith(r.rstrip(os.sep) + os.sep):
+            return True
+    ids = {folder_id(r) for r in roots} - {None}
+    while ids:
+        if folder_id(real) in ids:
+            return True
+        if real == os.path.dirname(real):
+            break
+        real = os.path.dirname(real)
+    return False
 
 
 def _file() -> Path:

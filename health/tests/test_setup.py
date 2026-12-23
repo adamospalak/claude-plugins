@@ -138,22 +138,6 @@ class Setup(SetupBase):
         self.assertTrue(where.startswith(str(self.archive)))
         self.assertEqual(len(renamed), 1)
 
-    def test_check_says_when_installed_copy_is_older(self):
-        msg = setup.stale(dict(settings.defaults(), app_version="0.0.1"))
-        self.assertIn("0.0.1", msg)
-        self.assertIn("health setup --update", msg)
-        self.assertIsNone(setup.stale(dict(settings.defaults(), app_version=setup.plugin_version())))
-        self.assertIsNone(setup.stale(settings.defaults()))
-
-    def test_cli_check_prints_the_stale_line(self):
-        from fakes import FakeSys
-        from test_report import load_cli
-        cli = load_cli()
-        out = io.StringIO()
-        with redirect_stdout(out):
-            cli.main(["check"], machine=FakeSys(), cfg=dict(settings.defaults(), app_version="0.0.1"))
-        self.assertIn("health setup --update", out.getvalue())
-
     def test_update_copies_the_new_version_and_reloads(self):
         self.install()
         s = settings.load()

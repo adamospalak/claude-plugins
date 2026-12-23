@@ -114,6 +114,7 @@ def do(sys, cfg, f):
             return _skip(f, "not offered for cleanup")
         if f.check not in STOPS + MOVES + ("branches",):
             return _skip(f, "no cleanup for %s" % f.check)
+        if any(settings.ignored(cfg, p) for p in (f.path, f.item.get("cwd"), f.item.get("path"), f.item.get("repo"))): return _skip(f, "inside a folder you skip; left alone")  # guard: ignore
         if f.check in ("worktrees", "branches") and not _watched(cfg, f.item.get("repo")): return _skip(f, "the repo is not inside a watched folder; left alone")  # guard: watch
         if f.check == "logs" and not _in_logs(sys, cfg, f.item.get("path")): return _skip(f, "not inside the session logs folder; left alone")  # guard: logs folder
         try:
@@ -135,6 +136,19 @@ def do(sys, cfg, f):
             return _skip(f, "could not run: %s" % e)
 
 
+def restart(command: str) -> str:
+    """The command as `ps` showed it, with the program's own path quoted when it holds a space. `ps` drops the
+    quotes, so an argument with a space in it cannot be told apart from two."""
+    parts = command.split(" ")
+    for n in range(1, len(parts) + 1):
+        prog = " ".join(parts[:n])
+        if not prog.startswith("/"):
+            return command
+        if os.path.isfile(prog) and os.access(prog, os.X_OK):
+            return " ".join([shlex.quote(prog)] + parts[n:])
+    return command
+
+
 def _stop(sys, cfg, f):
     item = f.item
     if not _same_process(sys, item): return _skip(f, "the process changed (pid reused or ended); nothing signalled")  # guard: start-time match
@@ -142,7 +156,7 @@ def _stop(sys, cfg, f):
     if f.check == "sessions":
         undo = "claude --resume %s" % shlex.quote(item.get("session_id") or "")
     else:
-        undo = "/bin/sh -c %s" % shlex.quote(item.get("command") or "")
+        undo = "/bin/sh -c %s" % shlex.quote(restart(item.get("command") or ""))
     folder = f.path or item.get("cwd") or ""
     if folder:
         undo = "cd %s && %s" % (shlex.quote(folder), undo)

@@ -7,6 +7,7 @@ import socket
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import settings
 from ..model import Finding
 from ..system import SysError
 from . import known
@@ -107,9 +108,9 @@ def _waiting(row, rec, sid, cfg, sys=None):
     found = _repo_status(sys, row.get("cwd") or (rec or {}).get("cwd"), sid) if sys is not None else None
     for r in list(cfg.get("status_records") or []) + ([found] if found else []):
         if r.get("session_id") == sid and r.get("state") == "waiting_on_user":
-            return True, what or r.get("waiting_for") or "his answer"
+            return True, what or r.get("waiting_for") or "your answer"
     if status == "waiting" or state == "blocked":
-        return True, what or "his answer"
+        return True, what or "your answer"
     return False, ""
 
 
@@ -148,6 +149,8 @@ def _judge(sys, cfg, procs, proc, row, rec, now):
     waiting, what = _waiting(row, rec, sid, cfg, sys)
     if waiting:
         return f("not_offered", "waiting on you: %s" % what, idle=idle)
+    if not cwd and settings.skip_list(cfg):
+        return f("not_offered", "its folder is unknown, and you skip some folders", idle=idle)
     blocker = _blocker(procs, proc.pid)
     if blocker is not None:
         return f("not_offered", "still running something: %s" % blocker.command[:60], idle=idle)

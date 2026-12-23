@@ -26,6 +26,7 @@ class Report:
     id: str
     at: str
     findings: list = field(default_factory=list)
+    skipped: int = 0  # how many folders the user skips
 
 
 def _call(name, machine, cfg, extra, last, me):
@@ -53,9 +54,17 @@ def run_all(machine, cfg: dict, only: Optional[str] = None, extra: Optional[list
                                     why="could not run: %s: %s" % (type(e).__name__, e)))
             continue
         findings.extend(got)
+    skip = settings.skip_list(cfg)
+    if skip:
+        findings = [f for f in findings if not _in_skipped(cfg, f)]
     findings = _apply_mutes(findings)
     at = machine.now()
-    return Report(at.strftime("%Y%m%dT%H%M%SZ"), at.isoformat(), findings)
+    return Report(at.strftime("%Y%m%dT%H%M%SZ"), at.isoformat(), findings, len(skip))
+
+
+def _in_skipped(cfg: dict, f: Finding) -> bool:
+    item = f.item if isinstance(f.item, dict) else {}
+    return any(settings.ignored(cfg, p) for p in (f.path, item.get("cwd"), item.get("path"), item.get("repo")))
 
 
 def _apply_mutes(findings: list) -> list:
@@ -113,13 +122,14 @@ def _local_day(at: str) -> str:
         return at[:10]
 
 
-def text(r: Report, host: Optional[str] = None, when: Optional[str] = None, details: bool = False) -> str:
+def text(r: Report, host: Optional[str] = None, when: Optional[str] = None, details: bool = False,
+         title: str = "health check") -> str:
     host = host or socket.gethostname()
     by = _offers(r)
     groups = [c for c in CHECKS if c in by]
     n = len(groups)
     head = "nothing to clean up" if not n else "%d thing%s to clean up" % (n, "" if n == 1 else "s")
-    out = ["HEALTH  %s  weekly check, %s          %s" % (host, when or _local_day(r.at), head), ""]
+    out = ["HEALTH  %s  %s, %s          %s" % (host, title, when or _local_day(r.at), head), ""]
     for i, c in enumerate(groups, 1):
         out.append("%d  %-18s %s" % (i, GROUPS[c], _group_text(c, by[c])))
         if details:
@@ -151,6 +161,8 @@ def text(r: Report, host: Optional[str] = None, when: Optional[str] = None, deta
             top = sorted(whys[k].items(), key=lambda kv: -kv[1])[:3]
             parts.append("%d %s (%s)" % (v, k, ", ".join("%d %s" % (n, w) for w, n in top)))
         out.append("Not offered  " + "; ".join(parts))
+    if r.skipped:
+        out.append("Skipped folders  %d (your setting)" % r.skipped)
     bad = _unchecked(r)
     out.append("Not checked  " + (", ".join(bad) if bad else "nothing"))
     if groups:
@@ -183,11 +195,11 @@ def exit_code(r: Report) -> int:
 
 
 def to_json(r: Report) -> str:
-    return json.dumps({"id": r.id, "at": r.at, "findings": [asdict(f) for f in r.findings]}, indent=2, sort_keys=True)
+    return json.dumps({"id": r.id, "at": r.at, "skipped": r.skipped, "findings": [asdict(f) for f in r.findings]}, indent=2, sort_keys=True)
 
 
 def _from_dict(d: dict) -> Report:
-    return Report(d["id"], d["at"], [Finding(**f) for f in d["findings"]])
+    return Report(d["id"], d["at"], [Finding(**f) for f in d["findings"]], d.get("skipped", 0))
 
 
 def _dir() -> Path:

@@ -75,10 +75,10 @@ class SessionTests(unittest.TestCase):
         self.assertIn("approval of a command", out[0].why)
 
     def test_blocked_state_never_offered(self):
-        fs = make(100, row_extra={"state": "blocked", "waitingFor": "his answer"})
+        fs = make(100, row_extra={"state": "blocked", "waitingFor": "your answer"})
         out = run(fs)
         self.assertEqual([f.kind for f in out], ["not_offered"])
-        self.assertIn("his answer", out[0].why)
+        self.assertIn("your answer", out[0].why)
 
     def test_orchestration_waiting_record_never_offered(self):
         fs = make(100)

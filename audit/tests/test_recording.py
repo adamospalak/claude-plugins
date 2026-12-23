@@ -22,8 +22,9 @@ T0 = datetime(2026, 12, 1, 10, 0, 0, tzinfo=timezone.utc)
 
 
 def git(cwd: Path, *args: str) -> None:
+    # no background maintenance: its lock file comes and goes while a test compares folder listings
     subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@example.com",
-                    *args], check=True, capture_output=True)
+                    "-c", "maintenance.auto=false", *args], check=True, capture_output=True)
 
 
 def make_repo(base: Path, name: str) -> Path:

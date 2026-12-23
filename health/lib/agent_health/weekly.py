@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from typing import Callable, Optional
 
-from . import report, settings, store
+from . import lifecycle, report, settings, store
 
 FAIL_LINE = "health: the weekly check failed."
 DOCTOR_TIMEOUT_S = 300
@@ -89,6 +89,9 @@ def _write_text(rid: str, body: str) -> str:
         f.write(body)
     path = str(d / (rid + ".txt"))
     os.replace(tmp, path)
+    latest = d / ".latest.new"
+    latest.write_text(body, encoding="utf-8")
+    os.replace(str(latest), str(d / "latest.txt"))  # a fixed place to open the newest report
     return path
 
 
@@ -137,18 +140,23 @@ def run(sys, cfg: dict, runner: Optional[Callable] = None) -> int:
 
 
 def _run(sys, cfg: dict, runner: Optional[Callable] = None) -> int:
+    from . import setup  # setup imports this module
     try:
         r = report.run_all(sys, cfg)
         report.save(r)
         store.sync(r, cfg)
-        body = report.text(r)
+        body = report.text(r, title="weekly check")
+        have = setup.plugin_version()
+        plugin = lifecycle.state(sys, cfg, have)
+        if lifecycle.lines(plugin, have):
+            body += "\n" + lifecycle.lines(plugin, have) + "\n"
         if cfg.get("doctor"):
             body += "\n" + doctor(cfg, runner) + "\n"
         _write_text(r.id, body)
         print(body, end="")
         store.send(cfg)
-        msg = report.line(r, weeks_waiting(r))
-    except Exception as e:  # any crash still tells him
+        msg = " ".join(x for x in (report.line(r, weeks_waiting(r)), lifecycle.note(plugin)) if x)
+    except Exception as e:  # any crash still sends a notification
         print("health weekly: failed: %s: %s" % (type(e).__name__, e))
         notify(FAIL_LINE, cfg, runner)
         return 3

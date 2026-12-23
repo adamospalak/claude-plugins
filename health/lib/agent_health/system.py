@@ -128,6 +128,17 @@ class Sys:
             raise SysError("claude agents did not give a list")
         return data
 
+    def plugins(self) -> list:
+        """Every installed plugin, from any folder: [{id, version, installPath, ...}]."""
+        out = self._run("claude plugin list", [self._bin("claude"), "plugin", "list", "--json"])
+        try:
+            data = json.loads(out)
+        except ValueError as e:
+            raise SysError("claude plugin list gave unreadable output: %s" % e)
+        if not isinstance(data, list) or not all(isinstance(r, dict) and isinstance(r.get("id"), str) for r in data):
+            raise SysError("claude plugin list did not give a list of plugins")
+        return data
+
     def session_file(self, pid: int):
         path = self.claude_dir / "sessions" / ("%d.json" % pid)
         if not path.exists():
