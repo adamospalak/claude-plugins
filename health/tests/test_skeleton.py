@@ -60,7 +60,10 @@ class Skeleton(unittest.TestCase):
         schema = json.loads((PLUGIN / "schemas" / "record-header.v1.json").read_text())
         for key in ("branch", "commit", "session_id"):
             self.assertEqual(schema["properties"][key]["type"], ["string", "null"], key)
-        canon = json.loads((REPO / "schemas" / "record-header.v1.json").read_text())
+        canon_path = REPO / "schemas" / "record-header.v1.json"
+        if not canon_path.exists():
+            self.skipTest("plugin copied out of its repo")
+        canon = json.loads(canon_path.read_text())
         for key in ("branch", "commit", "session_id"):
             self.assertEqual(canon["properties"][key]["type"], ["string", "null"], key)
 
