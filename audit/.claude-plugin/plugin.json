@@ -4,7 +4,8 @@
   "description": "Where your Claude Code usage and time go, what a launch of N agents will cost, and whether a plugin or skill change helped.",
   "license": "MIT",
   "author": {
-    "name": "Plugin author"
+    "name": "Adam Ospalak",
+    "url": "https://github.com/adamospalak"
   },
   "engines": {
     "claude-code": ">=2.1.337"

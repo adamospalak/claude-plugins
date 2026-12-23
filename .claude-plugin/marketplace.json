@@ -2,7 +2,8 @@
   "name": "orchestration-suite",
   "description": "Claude Code plugins for planning, building and verifying jobs.",
   "owner": {
-    "name": "Plugin author"
+    "name": "Adam Ospalak",
+    "url": "https://github.com/adamospalak"
   },
   "plugins": [
     {

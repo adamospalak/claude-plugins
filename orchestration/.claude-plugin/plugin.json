@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Plan, build and verify jobs with records, approvals and hooks.",
   "license": "MIT",
-  "author": {"name": "Plugin author"},
+  "author": {"name": "Adam Ospalak", "url": "https://github.com/adamospalak"},
   "userConfig": {
     "sinks": {
       "type": "string",

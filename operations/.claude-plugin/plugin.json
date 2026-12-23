@@ -4,7 +4,8 @@
   "description": "Plain progress steps and a step counter for long jobs.",
   "license": "MIT",
   "author": {
-    "name": "Plugin author"
+    "name": "Adam Ospalak",
+    "url": "https://github.com/adamospalak"
   },
   "engines": {
     "claude-code": ">=2.1.337"
