@@ -107,9 +107,9 @@ def _waiting(row, rec, sid, cfg, sys=None):
     found = _repo_status(sys, row.get("cwd") or (rec or {}).get("cwd"), sid) if sys is not None else None
     for r in list(cfg.get("status_records") or []) + ([found] if found else []):
         if r.get("session_id") == sid and r.get("state") == "waiting_on_user":
-            return True, what or r.get("waiting_for") or "his answer"
+            return True, what or r.get("waiting_for") or "your answer"
     if status == "waiting" or state == "blocked":
-        return True, what or "his answer"
+        return True, what or "your answer"
     return False, ""
 
 

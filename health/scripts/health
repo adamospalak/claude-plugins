@@ -7,6 +7,7 @@ Exit codes: 0 nothing to clean up, 1 something to clean up, 2 bad usage, 3 a che
 `mute KEY --why TEXT`: 0 muted, 1 no finding matches, 2 bad usage (no reason).
 `send`: 0 all sent or sending is off (it says why), 1 some still queued.
 `weekly`: the check's exit code; 3 when the run failed (it still notifies).
+`history`: 0 printed, 2 bad usage. `demo`: 0; it reads and changes nothing on this Mac.
 `setup --print|--install|--update|--remove [--answers F]`: 0 done, 2 bad usage, 3 failed.
 """
 from __future__ import annotations
@@ -28,6 +29,8 @@ SUBCOMMANDS = (
     ("setup", "set up the weekly run"),
     ("weekly", "the weekly run"),
     ("send", "send queued finding records to the send command"),
+    ("history", "list past cleanups with the line that reverses each one"),
+    ("demo", "show a sample report with made-up names; touches nothing"),
 )
 
 
@@ -62,6 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
         elif name == "mute":
             sp.add_argument("key", metavar="KEY")
             sp.add_argument("--why", metavar="TEXT", default=None)
+        elif name == "history":
+            sp.add_argument("--limit", metavar="N", type=int, default=20)
+            sp.add_argument("--json", action="store_true")
         elif name == "setup":
             g = sp.add_mutually_exclusive_group(required=True)
             for flag in ("--print", "--install", "--update", "--remove"):
@@ -116,12 +122,13 @@ def cmd_check(args, machine, cfg) -> int:
         if args.details:
             print("Report %s" % r.id)
         from agent_health import setup
-        try:
-            old = setup.stale(cfg)
-        except (OSError, ValueError):
-            old = None
-        if old:
-            print(old)
+        for ask in (lambda: setup.stale(cfg), lambda: setup.missed(machine.now())):
+            try:
+                said = ask()
+            except (OSError, ValueError):
+                said = None
+            if said:
+                print(said)
     return report.exit_code(r)
 
 
@@ -290,11 +297,12 @@ def cmd_setup(args) -> int:
         if args.remove:
             where = setup.remove()
             print("unloaded; " + ("plist moved to %s" % where if where else "no plist was installed"))
+            print("Reports, settings and undo lines stay in %s" % settings.home())
             return 0
         if args.update:
             print("updated; the job now runs %s" % setup.update())
             return 0
-        p = setup.plan(answers if answers is not None else settings.load())
+        p = setup.plan(answers or {})
         if args.print:
             sys.stdout.write(setup.show(p))
             return 0
@@ -304,6 +312,40 @@ def cmd_setup(args) -> int:
     except (setup.SetupError, settings.SettingsError, OSError) as e:
         sys.stderr.write("health setup: %s\n" % e)
         return 3
+
+
+def cmd_history(args) -> int:
+    from agent_health import store
+    if args.limit < 1:
+        raise _Usage("--limit must be 1 or more")
+    rows = store.history()
+    show = rows[:args.limit]
+    if args.json:
+        print(json.dumps(show, indent=2, sort_keys=True))
+        return 0
+    if not rows:
+        print("No cleanups yet.")
+    for r in show:
+        print("%s  %s: %s" % (_when(r["at"]), r["what"], r["done"]))
+        if r["undo"]:
+            print("  undo: %s" % r["undo"])
+    if len(rows) > len(show):
+        print("%d older; add --limit %d to see all." % (len(rows) - len(show), len(rows)))
+    return 0
+
+
+def _when(at: str) -> str:
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone().strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return at
+
+
+def cmd_demo() -> int:
+    from agent_health import demo
+    sys.stdout.write(demo.text())
+    return 0
 
 
 def cmd_checks() -> int:
@@ -331,6 +373,10 @@ def main(argv=None, machine=None, cfg=None) -> int:
             return cmd_send(cfg)
         if args.command == "weekly":
             return cmd_weekly(machine, cfg)
+        if args.command == "history":
+            return cmd_history(args)
+        if args.command == "demo":
+            return cmd_demo()
         if args.command == "setup":
             return cmd_setup(args)
     except _Usage as e:

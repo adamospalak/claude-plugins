@@ -114,6 +114,7 @@ def do(sys, cfg, f):
             return _skip(f, "not offered for cleanup")
         if f.check not in STOPS + MOVES + ("branches",):
             return _skip(f, "no cleanup for %s" % f.check)
+        if any(settings.ignored(cfg, p) for p in (f.path, f.item.get("cwd"), f.item.get("path"), f.item.get("repo"))): return _skip(f, "inside a folder you skip; left alone")  # guard: ignore
         if f.check in ("worktrees", "branches") and not _watched(cfg, f.item.get("repo")): return _skip(f, "the repo is not inside a watched folder; left alone")  # guard: watch
         if f.check == "logs" and not _in_logs(sys, cfg, f.item.get("path")): return _skip(f, "not inside the session logs folder; left alone")  # guard: logs folder
         try:

@@ -20,7 +20,10 @@ check could not run (the "Not checked" line names it). Never say "nothing to cle
 ## After the report
 
 - If it offers something, say that "clean up" starts the cleanup, where you pick what goes. Do not clean from here.
-- If the report ends with a line saying the weekly copy is older than the plugin, offer to update it:
+- If the report ends with a line saying the weekly job's copy is older than the plugin, offer to update it:
   `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/health setup --update`. Run it only after a yes.
+- If it says the weekly job has not finished a run, show the last lines of the log it names and say what they mean.
+- If the user wants to see what health looks like without using their own Mac's data, run
+  `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/health demo`. It uses made-up names and touches nothing.
 - Skills cannot start `/doctor`. If the user wants Claude Code's own advice on settings or installs, tell them to
   type `/doctor` themselves. Never start it by any other route either.

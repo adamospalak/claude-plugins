@@ -1,11 +1,22 @@
 {
   "name": "health",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Weekly check for quiet sessions, old servers, merged worktrees and branches, and test logs, with a cleanup that moves rather than deletes.",
   "license": "MIT",
   "author": {
-    "name": "Plugin author"
+    "name": "Adam Ospalak",
+    "url": "https://github.com/adamospalak"
   },
+  "homepage": "https://github.com/adamospalak/claude-plugins/tree/main/health",
+  "repository": "https://github.com/adamospalak/claude-plugins",
+  "keywords": [
+    "cleanup",
+    "git-worktree",
+    "sessions",
+    "macos",
+    "launchd",
+    "maintenance"
+  ],
   "engines": {
     "claude-code": ">=2.1.337"
   }

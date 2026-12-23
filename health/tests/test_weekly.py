@@ -73,7 +73,7 @@ class WeeklyBase(unittest.TestCase):
         return c
 
     def weekly_text(self):
-        files = sorted((self.home / "weekly").glob("*.txt"))
+        files = sorted(p for p in (self.home / "weekly").glob("*.txt") if p.name != "latest.txt")
         self.assertEqual(len(files), 1)
         return files[0].read_text(encoding="utf-8")
 

@@ -24,7 +24,7 @@ def main() -> int:
         event = json.load(sys.stdin)
         if picks is not None and isinstance(event, dict) and \
                 picks.names_picks(event.get("tool_name"), event.get("tool_input")):
-            sys.stderr.write("health: only his answer to the cleanup question writes a pick; "
+            sys.stderr.write("health: only the user's answer to the cleanup question writes a pick; "
                              "this call names the picks folder and is refused.\n")
             return 2
     except Exception:

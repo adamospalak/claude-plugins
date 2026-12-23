@@ -53,6 +53,18 @@ def records_all() -> list:
     return _records.read_records(RTYPE, str(r), root=r)
 
 
+def history() -> list:
+    """Past cleanups, newest first, each with the line that reverses it."""
+    out = []
+    for rec in records_all():
+        b = rec.get("body") or {}
+        if b.get("state") == "cleaned":
+            out.append({"at": rec.get("time", ""), "check": b.get("check", ""), "key": b.get("key", ""),
+                        "what": b.get("what") or b.get("key", ""), "path": b.get("path", ""),
+                        "done": b.get("done", ""), "undo": b.get("undo", "")})
+    return out[::-1]
+
+
 def _by_key() -> dict:
     """key -> (first record, last record), in time order."""
     out = {}

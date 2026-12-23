@@ -19,10 +19,10 @@ class SettingsError(Exception):
 
 def defaults() -> dict:
     return {
-        "watch": [], "archive": None, "hours_session": 72, "hours_orphan": 24, "days_old": 14,
+        "watch": [], "ignore": [], "archive": None, "hours_session": 72, "hours_orphan": 24, "days_old": 14,
         "keep_branches": ["main", "master", "develop", "release/*"],
         "private_folders": None, "private_words": None, "send_command": None, "notify_command": None,
-        "doctor": False, "when": "Mon 09:00", "paths": {},
+        "doctor": False, "when": "Mon 09:00", "paths": {}, "plugin_id": None,
     }
 
 
@@ -31,6 +31,19 @@ def home() -> Path:
     if env:
         return Path(env)
     return Path.home() / ".local" / "share" / "agent-health"
+
+
+def ignored(cfg: dict, path) -> bool:
+    """True when `path` is a folder the user skips, or inside one."""
+    roots = [r for r in cfg.get("ignore") or [] if isinstance(r, str) and r.strip()]
+    if not roots or not isinstance(path, str) or not path:
+        return False
+    real = os.path.realpath(path)
+    for r in roots:
+        r = os.path.realpath(os.path.expanduser(r))
+        if real == r or real.startswith(r.rstrip(os.sep) + os.sep):
+            return True
+    return False
 
 
 def _file() -> Path:

@@ -5,13 +5,16 @@ import json
 import os
 import plistlib
 import re
+import shlex
 import shutil
 import subprocess
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
+from xml.parsers.expat import ExpatError
 
-from . import settings, weekly
+from . import lifecycle, settings, weekly
+from .system import Sys, SysError
 
 LABEL = "local.agent-health.weekly"
 PYTHON = "/usr/bin/python3"
@@ -19,8 +22,9 @@ LAUNCHCTL = "/bin/launchctl"
 PLUGIN = Path(__file__).resolve().parents[2]
 COPY = (".claude-plugin", "lib", "scripts", "vendor", "schemas")
 DAYS = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
+MISSED_DAYS = 8  # one weekly run plus a day
 _WHEN = re.compile(r"^\s*([A-Za-z]{3})[A-Za-z]*\s+(\d{1,2}):(\d\d)\s*$")
-_ANSWERS = ("watch", "archive", "when", "doctor", "notify_command", "send_command", "private_folders",
+_ANSWERS = ("watch", "ignore", "archive", "when", "doctor", "notify_command", "send_command", "private_folders",
             "private_words", "hours_session", "hours_orphan", "days_old", "keep_branches")
 
 
@@ -43,20 +47,55 @@ def plugin_version(folder: Optional[Path] = None) -> str:
     return str(json.loads(path.read_text(encoding="utf-8")).get("version", "0"))
 
 
-def _vtuple(v: str) -> tuple:
+def version_key(v) -> tuple:
     return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-+]", str(v)))
 
 
-def stale(cfg: dict) -> Optional[str]:
-    """A line for `check` when the installed copy is older than this plugin, else None."""
+def installed(agents_dir: Optional[str] = None) -> Optional[Path]:
+    """The LaunchAgent file when the weekly job is set up for this health folder, else None."""
+    path = _agents_dir(agents_dir) / (LABEL + ".plist")
+    try:
+        job = plistlib.loads(path.read_bytes())
+        home = (job.get("EnvironmentVariables") or {}).get("AGENT_HEALTH_HOME")
+    except (OSError, ValueError, AttributeError, plistlib.InvalidFileException, ExpatError):
+        return None
+    return path if home == str(settings.home()) else None
+
+
+def stale(cfg: dict, agents_dir: Optional[str] = None) -> Optional[str]:
+    """A line for `check` when the weekly job's copy is older than this plugin, else None."""
     have = cfg.get("app_version")
-    if not have:
-        return None
     now = plugin_version()
-    if _vtuple(have) >= _vtuple(now):
+    if not have or version_key(have) >= version_key(now) or installed(agents_dir) is None:
         return None
-    return ("The weekly job runs health %s; this plugin is %s. Run `health setup --update` to update it."
-            % (have, now))
+    return ("The weekly job runs health %s; this plugin is %s. To update it:\n  python3 %s setup --update"
+            % (have, now, shlex.quote(str(PLUGIN / "scripts" / "health"))))
+
+
+def missed(now: datetime, agents_dir: Optional[str] = None) -> Optional[str]:
+    """A line for `check` when the weekly job is set up but has not finished a run for over 8 days, else None."""
+    plist = installed(agents_dir)
+    if plist is None:
+        return None
+    last = None
+    try:
+        rows = (settings.home() / "weekly" / "history.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        rows = []
+    for ln in rows:
+        try:
+            at = datetime.fromisoformat(json.loads(ln)["at"])
+            if at.tzinfo is not None:
+                last = at if last is None or at > last else last
+        except (ValueError, KeyError, TypeError):
+            continue
+    since = datetime.fromtimestamp(plist.stat().st_mtime, timezone.utc)  # the last install or update
+    newest = since if last is None or since > last else last
+    if (now - newest).total_seconds() <= MISSED_DAYS * 86400:
+        return None
+    what = ("has never finished a run" if last is None
+            else "last finished a run %d days ago" % int((now - last).total_seconds() // 86400))
+    return "The weekly job %s. Its log is %s" % (what, settings.home() / "weekly.log")
 
 
 def calendar(when: str) -> dict:
@@ -73,14 +112,49 @@ def _agents_dir(agents_dir: Optional[str]) -> Path:
     return Path(agents_dir) if agents_dir else Path.home() / "Library" / "LaunchAgents"
 
 
-def plan(answers: dict) -> dict:
-    """Everything install would do, done by nobody. Writes nothing."""
-    s = settings.defaults()
+def _disk(path) -> Optional[int]:
+    """The disk that holds `path`, or would hold it once created."""
+    p = Path(path)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    try:
+        return os.stat(str(p)).st_dev
+    except OSError:
+        return None
+
+
+def _expand(v):
+    if isinstance(v, str):
+        return os.path.expanduser(v)
+    return [os.path.expanduser(x) if isinstance(x, str) else x for x in v] if isinstance(v, list) else v
+
+
+def _own_copy() -> bool:
+    """True when this code is the weekly job's own copy, not the plugin."""
+    return os.path.realpath(str(PLUGIN)).startswith(os.path.realpath(str(settings.home() / "app")) + os.sep)
+
+
+def _plugin_id(machine, saved: Optional[str]) -> Optional[str]:
+    try:
+        rows = machine.plugins()
+    except SysError:
+        return saved  # unreadable now; what an earlier setup found still stands
+    return lifecycle.find_id(rows, PLUGIN) or (saved if saved in [r["id"] for r in rows] else None)
+
+
+def plan(answers: dict, machine=None) -> dict:
+    """Everything install would do, done by nobody. Writes nothing. Settings that `answers` leaves out keep
+    their saved value; null puts one back to its default."""
+    s = settings.load()
+    fresh = settings.defaults()
     for k in _ANSWERS:
         if k in answers:
-            s[k] = answers[k]
+            s[k] = fresh[k] if answers[k] is None else answers[k]
+    for k in ("watch", "ignore", "archive", "private_folders"):
+        s[k] = _expand(s[k])
     s["doctor"] = bool(s.get("doctor"))
-    paths = dict(answers.get("paths") or {})
+    paths = {k: v for k, v in (s.get("paths") or {}).items() if os.path.isfile(v)}  # a program that moved is found again
+    paths.update(answers.get("paths") or {})
     # launchd gives PATH=/usr/bin:/bin:/usr/sbin:/sbin, so claude and git are stored by absolute path now
     for name in ("claude", "git"):
         if not paths.get(name):
@@ -88,6 +162,19 @@ def plan(answers: dict) -> dict:
             if found:
                 paths[name] = os.path.abspath(found)
     s["paths"] = paths
+    s["plugin_id"] = _plugin_id(machine or Sys(paths=paths), s.get("plugin_id"))
+    notes = []
+    archive = s["archive"]
+    if not archive:
+        notes.append("no archive folder is set, so worktrees and test logs cannot be cleaned up")
+    else:
+        if not os.path.isabs(archive):
+            raise SetupError("the archive folder must be a full path, got %r" % archive)
+        for w in s["watch"] or []:
+            if os.path.isdir(w) and _disk(w) != _disk(archive):
+                raise SetupError("the archive folder %s is on another disk than %s, so a move would be a copy"
+                                 % (archive, w))
+    notes += ["the folder to skip %s does not exist" % p for p in s["ignore"] or [] if not os.path.isdir(p)]
     version = plugin_version()
     s["app_version"] = version
     home = settings.home()
@@ -101,11 +188,10 @@ def plan(answers: dict) -> dict:
         "StandardErrorPath": str(home / "weekly.log"),
         "ProcessType": "Background",
     }
-    notes = []
     for name in ("claude", "git"):
         if not paths.get(name):
             notes.append("%s was not found; the weekly report will say could not check for what needs it" % name)
-    return {"settings": s, "app": str(app), "label": LABEL, "plist": job, "notes": notes,
+    return {"settings": s, "app": str(app), "launcher": str(home / "health"), "label": LABEL, "plist": job, "notes": notes,
             "doctor_cost": "one /doctor run took about 35 s and about $0.23 on Haiku; capped at $1 and 300 s"
             if s["doctor"] else None}
 
@@ -115,7 +201,11 @@ def show(p: dict, agents_dir: Optional[str] = None) -> str:
     out = ["Settings to write in %s:" % (settings.home() / "settings.json"),
            json.dumps(p["settings"], indent=2, sort_keys=True),
            "", "Copy of the app to: %s" % p["app"],
-           "", "LaunchAgent %s:" % dest, plistlib.dumps(p["plist"]).decode("utf-8"),
+           "", "Launcher (runs that copy): %s" % p["launcher"]]
+    if p["settings"].get("archive"):
+        out.append("Create the archive folder: %s%s" % (
+            p["settings"]["archive"], " (already there)" if os.path.isdir(p["settings"]["archive"]) else ""))
+    out += ["", "LaunchAgent %s:" % dest, plistlib.dumps(p["plist"]).decode("utf-8"),
            "Then: %s bootstrap gui/%d %s" % (LAUNCHCTL, os.getuid(), dest),
            "Then: a test notification; say whether it arrived."]
     if p.get("doctor_cost"):
@@ -133,6 +223,16 @@ def _copy_app(dest: Path) -> None:
             shutil.copytree(str(src), str(dest / name), ignore=ignore, dirs_exist_ok=True)
 
 
+def _write_launcher(dest: Path, app: Path) -> None:
+    """A fixed command for the job's own copy: it works from any folder, and after the plugin is gone."""
+    text = "#!/bin/sh\nexport AGENT_HEALTH_HOME=%s\nexec %s %s \"$@\"\n" % (
+        shlex.quote(str(settings.home())), PYTHON, shlex.quote(str(app / "scripts" / "health")))
+    tmp = dest.with_name(".health.new")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.chmod(0o755)
+    os.replace(str(tmp), str(dest))
+
+
 def _uid() -> int:
     return os.getuid()
 
@@ -140,11 +240,17 @@ def _uid() -> int:
 def install(p: Optional[dict] = None, *, runner: Optional[Callable] = None, agents_dir: Optional[str] = None,
             test_notify: bool = True) -> str:
     """Write the settings, copy the app, write and load the LaunchAgent. Returns the plist path."""
+    if _own_copy():
+        raise SetupError("this is the weekly job's own copy, so there is nothing newer here to install; run setup "
+                         "from the plugin: open Claude and say \"update health\"")
     if p is None:
-        p = plan(settings.load())
+        p = plan({})
     run = _runner(runner)
-    settings.save(p["settings"])
+    if p["settings"].get("archive"):
+        Path(p["settings"]["archive"]).mkdir(parents=True, exist_ok=True)
     _copy_app(Path(p["app"]))
+    _write_launcher(Path(p["launcher"]), Path(p["app"]))
+    settings.save(p["settings"])
     folder = _agents_dir(agents_dir)
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / (p["label"] + ".plist")
@@ -162,7 +268,7 @@ def install(p: Optional[dict] = None, *, runner: Optional[Callable] = None, agen
 
 def update(*, runner: Optional[Callable] = None, agents_dir: Optional[str] = None) -> str:
     """Copy this plugin's version into home and point the job at it. The old copy stays."""
-    return install(plan(settings.load()), runner=runner, agents_dir=agents_dir, test_notify=False)
+    return install(plan({}), runner=runner, agents_dir=agents_dir, test_notify=False)
 
 
 def remove(*, runner: Optional[Callable] = None, agents_dir: Optional[str] = None) -> Optional[str]:

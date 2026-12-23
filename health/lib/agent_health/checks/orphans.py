@@ -24,7 +24,7 @@ def run(sys, cfg) -> list:
     uid = cfg.get("uid", os.getuid())
     try:
         procs = sys.ps()
-        managed = sys.launchd_pids()  # without this list we could offer a service he wants
+        managed = sys.launchd_pids()  # without this list we could offer a wanted service
     except SysError as e:
         return [Finding("orphans", "orphans:unchecked", "unchecked", "Old servers could not be checked", why=str(e))]
     now = sys.now()

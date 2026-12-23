@@ -56,3 +56,5 @@ answer did not match): ask again from step 2.
 Say what was done, what was skipped and why (a skipped line means the item changed since the report; nothing was
 touched), and the undo line printed for each item, as printed. To stop leaving an item in the next report:
 `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/health mute <key> --why "<reason>"`, only when the user asks.
+
+The undo lines are kept: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/health history` lists them later.

@@ -107,7 +107,7 @@ class TextTests(unittest.TestCase):
     def test_one_line_per_group_and_not_checked_always_present(self):
         t = report.text(self.sample(), host="Testbox", when="Tue 20 Jan")
         lines = t.splitlines()
-        self.assertTrue(lines[0].startswith("HEALTH  Testbox  weekly check, Tue 20 Jan"))
+        self.assertTrue(lines[0].startswith("HEALTH  Testbox  health check, Tue 20 Jan"))
         self.assertIn("4 things to clean up", lines[0])
         for n, label in ((1, "Quiet sessions"), (2, "Old servers"), (3, "Merged worktrees"), (4, "Merged branches")):
             self.assertEqual(len([ln for ln in lines if ln.startswith("%d  " % n) and label in ln]), 1, label)
