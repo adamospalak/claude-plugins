@@ -18,12 +18,17 @@ jobs:
       - name: Audit unit tests
         run: python3 -m unittest discover -s audit/tests
       - name: Schema copies
+        if: success() || failure()
         run: python3 tools/check_schema_copies.py
       - name: Validate health plugin
+        if: success() || failure()
         run: claude plugin validate --strict health
       - name: Health unit tests
+        if: success() || failure()
         run: python3 -m unittest discover -s health/tests
       - name: Validate operations plugin
+        if: success() || failure()
         run: claude plugin validate --strict operations
       - name: Operations unit tests
+        if: success() || failure()
         run: python3 -m unittest discover -s operations/tests
