@@ -15,8 +15,8 @@ sys.path.insert(0, str(HERE.parent))
 from lib import judge  # noqa: E402
 
 STUB = str(HERE / "fake_claude_p")
-_found = sorted(Path.home().glob("Studio*/os/agents/*/*/contracts/plugins/audit/tools/judge-runs.py"))
-DRIVER = os.environ.get("JUDGE_RUNS_TOOL") or (str(_found[0]) if _found else "judge-runs.py")
+# judge-runs.py is a private bench driver that lives outside this repo; point JUDGE_RUNS_TOOL at it to run this test.
+DRIVER = os.environ.get("JUDGE_RUNS_TOOL", "")
 GOOD = {"solved": "yes", "in_scope": "yes", "out_of_scope": [], "quality": 4, "risk": "low", "reason": "fine"}
 
 
@@ -73,6 +73,7 @@ class JudgeTest(unittest.TestCase):
         self.assertFalse(cwd.exists())
         self.assertFalse(any((q / ".git").exists() for q in [cwd] + list(cwd.parents)))
 
+    @unittest.skipUnless(DRIVER and os.path.isfile(DRIVER), "JUDGE_RUNS_TOOL not set: the private bench driver is not in this repo")
     def test_driver_transcripts_and_results(self):
         cases = self.tmp / "cases"
         (cases / "t1" / "t1").mkdir(parents=True)
